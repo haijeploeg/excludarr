@@ -1,0 +1,72 @@
+# Web interface
+
+The web interface uses the same configuration, Python rule engine, database and execution locks as the CLI. It is opt-in: existing `daemon`, `serve` and external cron deployments keep their current behavior.
+
+## Run locally
+
+```bash
+pip install -e '.[dev]'
+make ui-build
+excludarr --config ./excludarr.yml web
+```
+
+Open http://127.0.0.1:8989. The config file does not have to exist. On first launch, create an administrator password of at least 12 characters directly in the browser. Setup closes as soon as that administrator exists. Connect Radarr, Sonarr or both, optionally connect the other integrations, choose locale/providers and save.
+
+API keys and tokens are write-only. An empty credential field keeps its stored value. Environment-backed credentials remain `${VAR}` references. The web process needs the same environment variables as CLI use. Connections are managed per service under **Settings → Connections**; removing one is rejected if existing rules still require it.
+
+The private `web-auth.json` file next to the configuration contains a salted password hash, not the password. Sessions expire after 12 hours and are cleared on restart. Keep this file private. To reset a lost administrator password, stop the web process, securely back up and remove this file, then restart and create a new administrator password in the browser.
+
+## Preview and automation
+
+Create a rule under **Rules**. Each condition is edited as an English phrase with inline fields (for example "was added more than 90 days ago"), and the side panel reads the whole rule back as one sentence. **Save and preview** shows the matching titles plus a per-condition count, so you can see which condition filters titles out. Library loads matching titles automatically as a poster grid or table. Each media item appears once; its details list every matching rule with matched, not matched and unknown evidence. Refresh checks the results again. Unavailable posters have an explicit fallback. Unknown data is reported and does not become an actionable match. New/edited rules stay in preview until explicitly activated after previewing the current saved configuration.
+
+Activation does not run an action immediately. Give the rule a schedule or run it with the CLI. Daily and Sunday schedules have a time control; advanced cron remains available. Timezone is configured in Settings.
+
+The web process owns the scheduler. Do not run a second daemon against the same database; the singleton lock prevents this. Manual CLI mutations use the existing execution lock and report busy when another operation owns it. Configuration changes are adopted between worker batches. A running batch finishes with its original configuration. Changed database paths require a restart. Invalid external edits leave the last valid configuration active and show a reload error.
+
+Queue titles can be rescued once or forever. Persistent exceptions can be removed. Activity shows recorded actions. Lists can use TMDB, Trakt, Plex Watchlist or StevenLu sources, with include/exclude handling for unknown availability and individual refresh schedules. Feeds are served at `/lists/<name>?apikey=<list-key>`; the feed key does not grant access to administration APIs.
+
+If another browser tab or editor changes YAML, a stale save is rejected. Reload before saving again. Comments, secret references and unrelated fields are preserved. Atomic replacement and locks coordinate UI writers; arbitrary text editors do not participate in those locks, so avoid saving from both at the same instant.
+
+## Docker
+
+```bash
+docker run -d -p 8989:8989 \
+  -e EXCLUDARR_ALLOWED_HOSTS="localhost your-server.lan" \
+  -v "$PWD/config:/config" \
+  ghcr.io/haijeploeg/excludarr
+```
+
+Without a command the image starts the web interface on port 8989; open it and create the administrator password. `EXCLUDARR_ALLOWED_HOSTS` lists the hostnames or IP addresses you type in the browser (space-separated); other Host headers are rejected to block DNS rebinding. Any explicit command (`run`, `preview`, `daemon`, ...) and `CRON_MODE=true` behave as before. The runtime image contains compiled assets and does not require Node.
+
+The list API key can be generated, shown and copied in Lists → Feed access; the Feed URL button copies a ready-to-paste URL including the key. The administrator password can be changed in Settings → General; other signed-in browsers are signed out.
+
+Use HTTPS through a reverse proxy for access beyond localhost. Set `EXCLUDARR_ALLOWED_HOSTS=your.excludarr.hostname` and `EXCLUDARR_SECURE_COOKIE=true` (or `--allowed-host`, repeatable, and `--secure-cookie`). Forward Host and the normal proxy scheme headers. Limit request bodies at the reverse proxy. Complete administrator setup before making a fresh installation reachable by others. No wildcard CORS is enabled. Access logging is disabled because feed URLs contain credentials.
+
+## Development
+
+For the existing disposable full integration stack:
+
+```bash
+make dev-up
+make dev-seed       # only when you want to restore disposable fixtures
+make dev-web
+```
+
+Open http://127.0.0.1:18991 and create your administrator password directly in the browser. The web profile uses a writable copy of `dev/excludarr.yml` in the `dev_config` volume at `/config/web/excludarr.yml`, with a separate `/config/web/excludarr.db`. Every copied rule starts in preview mode. It does not edit the tracked manual config or use a personal media library. Existing integration credentials are supplied by the development launcher; blank credential fields retain environment references.
+
+```bash
+make dev-web-cli ARGS="preview"  # same config/database as the UI
+make dev-web-stop
+```
+
+For frontend hot reload, use two terminals:
+
+```bash
+make web-dev       # isolated sandbox/web config, backend on 8990
+make ui-dev        # Vite; proxies /api to 8990
+```
+
+The Vite proxy is for local development; use the compiled Python-served interface to verify production cookie/security behavior. `ui/prototype` remains the throwaway design comparison and is not the production application.
+
+Checks: `cd ui/app && npm test`, `.venv/bin/pytest -q`, Ruff, wheel asset inspection and Docker build/run. Browser checks should use the disposable integrations and preview-only rules.

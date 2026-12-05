@@ -12,4 +12,9 @@ if [ "$CRON_MODE" = "true" ]; then
   exec crond -f -l 8
 fi
 
+if [ "$#" -eq 0 ]; then
+  # No command: serve the web interface (setup runs in the browser on first start).
+  exec excludarr web --host 0.0.0.0 --port 8989
+fi
+
 exec excludarr "$@"

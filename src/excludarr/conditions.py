@@ -386,75 +386,131 @@ class LeafSpec:
     levels: Callable[[Any], set[str]] | None = None  # allowed levels for the parsed params
 
 
+# Labels are plain-English predicates ("was added more than 90 days ago"). The web UI's
+# rule editor (ui/app/src/conditions.tsx `phrase`) renders the same wording; keep them aligned.
+OFFER_WORDS = {
+    "flatrate": "subscription",
+    "free": "free",
+    "ads": "with ads",
+    "rent": "rent",
+    "buy": "buy",
+}
+QUALITY_WORDS = {"sd": "SD or better", "hd": "HD or better", "4k": "4K"}
+
+
+def _plural(n: float, word: str) -> str:
+    return f"{n:g} {word}" + ("" if n == 1 else "s")
+
+
+def _duration_label(v: Any) -> str:
+    m = _DURATION.fullmatch(str(v).strip())
+    return _plural(int(m[1]), {"h": "hour", "d": "day", "w": "week"}[m[2]]) if m else str(v)
+
+
+def _size_label(v: Any) -> str:
+    m = _SIZE.fullmatch(str(v).strip())
+    return f"{m[1]} {m[2]}" if m else str(v)
+
+
 def _streaming_label(v: Any) -> str:
     d = {} if v == "my_providers" else v
     providers = d.get("providers", "my_providers")
-    where = "my providers" if providers == "my_providers" else ", ".join(providers)
+    where = "my services" if providers == "my_providers" else _list_label(providers)
     mons = d.get("monetization", ["flatrate"])
     mons = [mons] if isinstance(mons, str) else mons
-    quality = f", min {d['min_quality'].upper()}" if "min_quality" in d else ""
-    return f"on {where} ({', '.join(m.lower() for m in mons)}{quality})"
+    quality = f" in {QUALITY_WORDS[d['min_quality']]}" if "min_quality" in d else ""
+    return f"is streaming on {where} ({', '.join(OFFER_WORDS.get(m, m) for m in mons)}){quality}"
 
 
 def _list_label(v: Any) -> str:
-    return v if isinstance(v, str) else ", ".join(v)
+    items = [v] if isinstance(v, str) else list(v)
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} or {items[-1]}"
 
 
-def _range_label(v: dict) -> str:
-    return " ".join(f"{k} {v[k]}" for k in ("source", "min", "max") if k in v)
+def _range_label(v: dict, unit: str = "") -> str:
+    lo, hi = v.get("min"), v.get("max")
+    last = hi if hi is not None else lo
+    unit = f" {unit}" + ("" if last == 1 else "s") if unit else ""
+    if lo is not None and hi is not None:
+        return f"between {lo:g} and {hi:g}{unit}"
+    return f"at least {lo:g}{unit}" if lo is not None else f"at most {hi:g}{unit}"
+
+
+def _year_label(v: dict) -> str:
+    lo, hi = v.get("min"), v.get("max")
+    if lo is not None and hi is not None:
+        return f"was released between {lo:g} and {hi:g}"
+    return (
+        f"was released in {lo:g} or later"
+        if lo is not None
+        else f"was released in {hi:g} or earlier"
+    )
+
+
+def _keep_latest_label(v: dict) -> str:
+    unit, n = next(iter(v.items()))
+    return f"is not among the latest {n} {unit}"
 
 
 LEAVES: dict[str, LeafSpec] = {
     "added_more_than": LeafSpec(
         parse_duration,
         _field("added", lambda p, v, c: None if v is None else c.now - v > p),
-        lambda v: f"added more than {v} ago",
+        lambda v: f"was added more than {_duration_label(v)} ago",
     ),
     "added_less_than": LeafSpec(
         parse_duration,
         _field("added", lambda p, v, c: None if v is None else c.now - v < p),
-        lambda v: f"added less than {v} ago",
+        lambda v: f"was added less than {_duration_label(v)} ago",
     ),
     "size_more_than": LeafSpec(
-        parse_size, _field("size_bytes", lambda p, v, c: v > p), lambda v: f"larger than {v}"
+        parse_size,
+        _field("size_bytes", lambda p, v, c: v > p),
+        lambda v: f"is larger than {_size_label(v)}",
     ),
     "size_less_than": LeafSpec(
-        parse_size, _field("size_bytes", lambda p, v, c: v < p), lambda v: f"smaller than {v}"
+        parse_size,
+        _field("size_bytes", lambda p, v, c: v < p),
+        lambda v: f"is smaller than {_size_label(v)}",
     ),
     "tag": LeafSpec(
         _strs,
         _field("tags", lambda p, v, c: bool(p & {t.lower() for t in v})),
-        lambda v: f"tagged {_list_label(v)}",
+        lambda v: f"is tagged {_list_label(v)}",
     ),
     "genre": LeafSpec(
         _strs,
         _field("genres", lambda p, v, c: bool(p & {g.lower() for g in v})),
-        lambda v: f"genre {_list_label(v)}",
+        lambda v: f"has genre {_list_label(v)}",
     ),
-    "year": LeafSpec(
-        _range, _field("year", lambda p, v, c: _in_range(v, p)), lambda v: f"year {_range_label(v)}"
+    "year": LeafSpec(_range, _field("year", lambda p, v, c: _in_range(v, p)), _year_label),
+    "rating": LeafSpec(
+        _rating,
+        _rating_eval,
+        lambda v: (
+            f"is rated {_range_label(v)} on {'IMDb' if v.get('source') == 'imdb' else 'TMDB'}"
+        ),
     ),
-    "rating": LeafSpec(_rating, _rating_eval, lambda v: f"rating {_range_label(v)}"),
     "monitored": LeafSpec(
         _bool,
         _field("monitored", lambda p, v, c: v == p),
-        lambda v: "monitored" if v else "not monitored",
+        lambda v: "is monitored" if v else "is not monitored",
     ),
     "has_file": LeafSpec(
         _bool,
         _field("has_file", lambda p, v, c: v == p),
-        lambda v: "has file" if v else "has no file",
+        lambda v: "has a file" if v else "has no file",
     ),
     "status": LeafSpec(
         _status,
         _field("ended", lambda p, v, c: None if v is None else v == p),
-        lambda v: f"series {v}",
+        lambda v: f"belongs to {'an ended' if v == 'ended' else 'a continuing'} series",
         targets=frozenset({"sonarr"}),
     ),
     "keep_latest": LeafSpec(
         _keep_latest,
         _field("rank_from_latest", lambda p, v, c: v is not None and v >= p[1]),
-        lambda v: "not among the latest " + " ".join(f"{n} {u}" for u, n in v.items()),
+        _keep_latest_label,
         targets=frozenset({"sonarr"}),
         levels=lambda p: {p[0].removesuffix("s")},
     ),
@@ -462,7 +518,7 @@ LEAVES: dict[str, LeafSpec] = {
     "not_watched_for": LeafSpec(
         parse_duration,
         _watch(lambda p, w, c: w.last_watched is None or c.now - w.last_watched > p, _watch_age),
-        lambda v: f"not watched for {v}",
+        lambda v: f"has not been watched for {_duration_label(v)}",
         TAUTULLI,
     ),
     "watched_within": LeafSpec(
@@ -470,7 +526,7 @@ LEAVES: dict[str, LeafSpec] = {
         _watch(
             lambda p, w, c: w.last_watched is not None and c.now - w.last_watched <= p, _watch_age
         ),
-        lambda v: f"watched within {v}",
+        lambda v: f"was watched in the last {_duration_label(v)}",
         TAUTULLI,
     ),
     "watched_by": LeafSpec(
@@ -479,7 +535,7 @@ LEAVES: dict[str, LeafSpec] = {
             lambda p, w, c: p in w.last_by_user,
             lambda p, w, c: {"user": p, "last_played_at": _timestamp(w.last_by_user.get(p))},
         ),
-        lambda v: f"watched by {v}",
+        lambda v: f"was watched by {v}",
         TAUTULLI,
     ),
     "play_count": LeafSpec(
@@ -487,19 +543,19 @@ LEAVES: dict[str, LeafSpec] = {
         _watch(
             lambda p, w, c: _in_range(w.play_count, p), lambda p, w, c: {"play_count": w.play_count}
         ),
-        lambda v: f"play count {_range_label(v)}",
+        lambda v: f"was played {_range_label(v, 'time')}",
         TAUTULLI,
     ),
     "fully_watched": LeafSpec(
         _bool,
         _fully_watched,
-        lambda v: "fully watched" if v else "not fully watched",
+        lambda v: "is fully watched" if v else "is not fully watched",
         TAUTULLI,
     ),
     "fully_watched_by": LeafSpec(
         _user,
         _fully_watched_by,
-        lambda v: f"fully watched by {v}",
+        lambda v: f"was fully watched by {v}",
         TAUTULLI,
     ),
     "requested_by": LeafSpec(
@@ -508,25 +564,25 @@ LEAVES: dict[str, LeafSpec] = {
             lambda p, reqs, c: any(p in r.requested_by for r in reqs),
             lambda p, reqs, c: {"matched_requests": [r.id for r in reqs if p in r.requested_by]},
         ),
-        lambda v: f"requested by {v}",
+        lambda v: f"was requested by {v}",
         SEERR,
     ),
     "requested_more_than": LeafSpec(
         parse_duration,
         _requests(lambda p, reqs, c: c.now - _newest(reqs) > p, _request_age),
-        lambda v: f"requested more than {v} ago",
+        lambda v: f"was requested more than {_duration_label(v)} ago",
         SEERR,
     ),
     "requested_less_than": LeafSpec(
         parse_duration,
         _requests(lambda p, reqs, c: c.now - _newest(reqs) < p, _request_age),
-        lambda v: f"requested less than {v} ago",
+        lambda v: f"was requested less than {_duration_label(v)} ago",
         SEERR,
     ),
     "requester_watched_more_than": LeafSpec(
         parse_duration,
         _requester_watched_more_than,
-        lambda v: f"requester last watched more than {v} ago",
+        lambda v: f"has not been watched by its requester for {_duration_label(v)}",
         SEERR | TAUTULLI,
     ),
 }
@@ -573,9 +629,23 @@ def describe(cond: Condition) -> str:
     if isinstance(cond, Leaf):
         return LEAVES[cond.name].label(cond.raw)
     if isinstance(cond, Not):
-        return f"not {describe(cond.child)}"
+        return _negate(describe(cond.child))
     sep = " and " if isinstance(cond, All) else " or "
     return "(" + sep.join(describe(c) for c in cond.children) + ")"
+
+
+def _negate(text: str) -> str:
+    """Fold "not" into the verb: "is tagged keep" -> "is not tagged keep"."""
+    for old, new in (
+        (r"^(is|was) not ", r"\1 "),
+        (r"^has no ", "has a "),
+        (r"^has not ", "has "),
+        (r"^(is|was) ", r"\1 not "),
+        (r"^has ", "does not have "),
+    ):
+        if re.match(old, text):
+            return re.sub(old, new, text, count=1)
+    return f"not {text}"
 
 
 def evaluate(

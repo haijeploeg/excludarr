@@ -33,5 +33,5 @@ docker build -t excludarr:dev . && docker run --rm excludarr:dev --version
 - `clients/`: one httpx client per integration on `http.py` (retry, timeouts); `justwatch.py` (GraphQL, queries in `justwatch_queries.py`), `radarr.py`, `sonarr.py`, `tautulli.py`, `seerr.py`, `plex.py`.
 - `scheduling.py` / `jobs.py`: five-field cron and timezone/DST policies, deterministic due-job ordering/coalescing. `daemon.py`: one serial worker plus HTTP/heartbeat lifecycle. `execution.py` / `locking.py`: shared native SQLite-file mutation/singleton locks.
 - `storage/`: SQLAlchemy models and `repo.py` (queue, exceptions, history, cache, known rating keys); alembic migrations in `storage/migrations` ship in the wheel.
-- Docker: `entrypoint.sh` runs `excludarr "$@"`, or `crond -f` with `/config/crontab` when `CRON_MODE=true`. Config is `/config/excludarr.yml`; no env-to-YAML generation.
+- Docker: `entrypoint.sh` runs `excludarr web --host 0.0.0.0 --port 8989` without arguments (allowed browser hosts via `EXCLUDARR_ALLOWED_HOSTS`), `excludarr "$@"` otherwise, or `crond -f` with `/config/crontab` when `CRON_MODE=true`. Config is `/config/excludarr.yml`; no env-to-YAML generation.
 - Open item: the Plex Leaving Soon collection request shape is unverified against a real server.

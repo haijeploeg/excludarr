@@ -339,11 +339,12 @@ def test_condition_counts_include_unknown(env):
         [r], movies=[movie(1), movie(2, monitored=False, year=None), movie(3, year=2020)]
     )
     [report] = engine.run(ctx, dry_run=False)
-    assert report.condition_counts == {"monitored": (2, 0), "year min 2010": (1, 1)}
+    year = "was released in 2010 or later"
+    assert report.condition_counts == {"is monitored": (2, 0), year: (1, 1)}
     by_key = {m.item.key: m.reasons for m in report.matches}
     assert by_key == {
-        "radarr:movie:1": ["monitored"],
-        "radarr:movie:3": ["monitored", "year min 2010"],
+        "radarr:movie:1": ["is monitored"],
+        "radarr:movie:3": ["is monitored", year],
     }
 
 

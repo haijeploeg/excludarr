@@ -52,3 +52,23 @@ dev-daemon-stop:
 
 dev-feed:
 	$(DEV_COMPOSE) run --rm --entrypoint python tools -m dev.cli --feed $(LIST)
+
+.PHONY: dev-web dev-web-stop dev-web-cli ui-build ui-dev web-dev
+
+dev-web:
+	$(DEV_COMPOSE) --profile web up -d --build web
+
+dev-web-stop:
+	$(DEV_COMPOSE) stop web
+
+dev-web-cli:
+	$(DEV_COMPOSE) run --rm --entrypoint python tools -m dev.web $(ARGS)
+
+ui-build:
+	cd ui/app && npm ci && npm run build
+
+ui-dev:
+	cd ui/app && npm run dev
+
+web-dev:
+	.venv/bin/excludarr --config sandbox/web/excludarr.yml web --port 8990

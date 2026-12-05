@@ -181,3 +181,12 @@ def test_known_rating_key_migration_upgrades_existing_db(tmp_path):
     assert repo.exceptions_for("r") == {"k"}
     repo.rating_keys_record({("movie", "tmdb://1"): "100"})
     assert repo.rating_keys_for("movie", ["tmdb://1"]) == {"100"}
+
+
+def test_global_exception_applies_to_every_rule(repo):
+    from excludarr.storage.repo import ALL_RULES
+
+    repo.exception_add(ALL_RULES, "radarr:movie:1", "Movie")
+    repo.exception_add("r1", "radarr:movie:2", "Other")
+    assert repo.exceptions_for("r1") == {"radarr:movie:1", "radarr:movie:2"}
+    assert repo.exceptions_for("rule-added-later") == {"radarr:movie:1"}

@@ -310,21 +310,54 @@ def test_parse_rejects_malformed(raw):
 
 
 def test_describe_grouping():
-    assert describe(parse_condition({"streaming": "my_providers"})) == "on my providers (flatrate)"
-    assert describe(parse_condition({"added_more_than": "180d"})) == "added more than 180d ago"
-    assert describe(parse_condition({"not_watched_for": "30d"})) == "not watched for 30d"
+    streaming = "is streaming on my services (subscription)"
+    assert describe(parse_condition({"streaming": "my_providers"})) == streaming
     assert (
-        describe(parse_condition(GROUPED))
-        == "(on my providers (flatrate) or (added more than 180d ago and not watched for 30d))"
+        describe(parse_condition({"added_more_than": "180d"})) == "was added more than 180 days ago"
     )
-    assert describe(parse_condition({"not": {"tag": "keep"}})) == "not tagged keep"
+    assert describe(parse_condition({"not_watched_for": "1w"})) == "has not been watched for 1 week"
+    assert describe(parse_condition(GROUPED)) == (
+        f"({streaming} or (was added more than 180 days ago and has not been watched for 30 days))"
+    )
+
+
+def test_describe_folds_negation_into_the_verb():
+    def negated(raw):
+        return describe(parse_condition({"not": raw}))
+
+    assert negated({"tag": ["keep", "pinned"]}) == "is not tagged keep or pinned"
+    assert negated({"has_file": True}) == "does not have a file"
+    assert negated({"monitored": False}) == "is monitored"
+    assert negated({"not_watched_for": "30d"}) == "has been watched for 30 days"
+    assert (
+        negated({"streaming": "my_providers"}) == "is not streaming on my services (subscription)"
+    )
+
+
+def test_describe_ranges_and_units():
+    assert describe(parse_condition({"year": {"min": 1990, "max": 2000}})) == (
+        "was released between 1990 and 2000"
+    )
+    assert describe(parse_condition({"rating": {"source": "imdb", "min": 7.5}})) == (
+        "is rated at least 7.5 on IMDb"
+    )
+    assert describe(parse_condition({"play_count": {"min": 1}})) == "was played at least 1 time"
+    assert describe(parse_condition({"size_more_than": "1.5GB"})) == "is larger than 1.5 GB"
 
 
 def test_describe_string_monetization():
     c = parse_condition({"streaming": {"monetization": "free"}})
-    assert describe(c) == "on my providers (free)"
-    c = parse_condition({"streaming": {"providers": ["Netflix"], "monetization": ["free", "ads"]}})
-    assert describe(c) == "on Netflix (free, ads)"
+    assert describe(c) == "is streaming on my services (free)"
+    c = parse_condition(
+        {
+            "streaming": {
+                "providers": ["Netflix"],
+                "monetization": ["free", "ads"],
+                "min_quality": "hd",
+            }
+        }
+    )
+    assert describe(c) == "is streaming on Netflix (free, with ads) in HD or better"
 
 
 def test_required_integrations():

@@ -125,3 +125,11 @@ providers.json
 
 # Disposable development stack account settings
 /dev/.env.local
+
+# Web build and local administrator credentials
+node_modules/
+/src/excludarr/web/static/
+web-auth.json
+*.config.lock
+
+*.tsbuildinfo

@@ -1,0 +1,134 @@
+import type { Json } from "./api";
+
+export type Tone = "red" | "amber" | "green" | "blue" | "violet" | "grey";
+
+export const ACTIONS: Record<string, { label: string; tone: Tone; help: string }> = {
+  delete_files: {
+    label: "Delete files",
+    tone: "red",
+    help: "Delete the media files and stop monitoring. The entry stays, so it can come back later.",
+  },
+  delete: {
+    label: "Remove from library",
+    tone: "red",
+    help: "Remove the entry from Radarr or Sonarr, optionally with its files.",
+  },
+  unmonitor: {
+    label: "Unmonitor",
+    tone: "amber",
+    help: "Stop monitoring. Files stay where they are.",
+  },
+  monitor: {
+    label: "Monitor",
+    tone: "green",
+    help: "Start monitoring again, optionally searching right away.",
+  },
+  tag: { label: "Add tag", tone: "blue", help: "Add a tag that other tools or rules can use." },
+  import_exclusion: {
+    label: "Import exclusion",
+    tone: "violet",
+    help: "Add an import exclusion so lists stop adding it again.",
+  },
+};
+
+export const STEPS: Record<string, string> = {
+  execute: "Acts on the next run",
+  queue: "Enters the grace queue on the next run",
+  wait: "Waiting in the grace queue",
+  skip: "Skipped: an earlier rule already removes it",
+  preview: "Preview only",
+};
+
+/** What happens next for a match, honest about preview-only rules. */
+export function stepText(m: Json, rule?: Json) {
+  if (m.matched === false) return "Unknown data: never acted on";
+  const step = STEPS[m.next_step] || m.next_step || "";
+  if (rule && rule.preview !== false && m.next_step !== "skip") return `Preview only · once active: ${step.toLowerCase()}`;
+  return step;
+}
+
+export const SERVICES: Record<string, { label: string; port: number; purpose: string }> = {
+  radarr: { label: "Radarr", port: 7878, purpose: "Movies" },
+  sonarr: { label: "Sonarr", port: 8989, purpose: "Series" },
+  plex: { label: "Plex", port: 32400, purpose: "Leaving Soon collection and library refresh" },
+  tautulli: { label: "Tautulli", port: 8181, purpose: "Watch history conditions" },
+  seerr: { label: "Seerr", port: 5055, purpose: "Request conditions and request cleanup" },
+};
+
+export function bytes(n?: number | null) {
+  if (n == null) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${n.toFixed(n >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+export function when(iso?: string | null) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+export function relative(iso?: string | null) {
+  if (!iso) return "";
+  const days = Math.round((new Date(iso).getTime() - Date.now()) / 864e5);
+  if (days === 0) return "today";
+  return days > 0 ? `in ${days} day${days === 1 ? "" : "s"}` : `${-days} day${days === -1 ? "" : "s"} ago`;
+}
+
+const UNIT_WORDS: Record<string, string> = { h: "hour", d: "day", w: "week" };
+export function splitDuration(s: unknown): [number, string] {
+  const m = /^(\d+)([hdw])$/.exec(String(s ?? "").trim());
+  return m ? [Number(m[1]), m[2]] : [0, "d"];
+}
+export function durationText(s: unknown) {
+  const [n, u] = splitDuration(s);
+  return `${n} ${UNIT_WORDS[u]}${n === 1 ? "" : "s"}`;
+}
+export function splitSize(s: unknown): [number, string] {
+  const m = /^(\d+(?:\.\d+)?)(MB|GB|TB)$/.exec(String(s ?? "").trim());
+  return m ? [Number(m[1]), m[2]] : [1, "GB"];
+}
+
+export const list = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map(String) : v == null || v === "" ? [] : [String(v)];
+export const words = (v: unknown) => {
+  const items = list(v);
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`;
+};
+
+export function scheduleText(cron: unknown) {
+  const c = String(cron || "");
+  const m = /^(\d+) (\d+) \* \* (\*|0)$/.exec(c);
+  if (!c) return "No schedule of its own.";
+  const at = m ? `${m[2].padStart(2, "0")}:${m[1].padStart(2, "0")}` : "";
+  if (m) return `Runs every ${m[3] === "*" ? "day" : "Sunday"} at ${at}.`;
+  return `Runs on the cron schedule ${c}.`;
+}
+
+export function actionText(rule: Json) {
+  const target = rule.target === "sonarr" ? "Sonarr" : "Radarr";
+  switch (rule.action) {
+    case "delete_files":
+      return "delete its files";
+    case "delete":
+      return `remove it from ${target}${rule.delete_files ? " with its files" : ""}${rule.import_exclusion ? " and add an import exclusion" : ""}`;
+    case "unmonitor":
+      return "stop monitoring it";
+    case "monitor":
+      return `start monitoring it${rule.search ? " and search for it" : ""}`;
+    case "tag":
+      return `tag it “${rule.tag || "…"}”`;
+    case "import_exclusion":
+      return "add an import exclusion";
+  }
+  return String(rule.action || "…").replaceAll("_", " ");
+}
+
+export function itemNoun(rule: Json) {
+  if (rule.target !== "sonarr") return "movie";
+  return rule.level || "season";
+}

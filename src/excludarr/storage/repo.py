@@ -25,6 +25,10 @@ from excludarr.storage.models import (
 MIGRATIONS = str(Path(__file__).parent / "migrations")
 
 
+# Exceptions stored under this rule name apply to every rule, including future ones.
+ALL_RULES = "*"
+
+
 @dataclass
 class QueueEntry:
     rule: str
@@ -126,7 +130,9 @@ class Repo:
 
     def exceptions_for(self, rule: str) -> set[str]:
         with Session(self._engine) as s:
-            return set(s.scalars(select(Exception_.item_key).where(Exception_.rule == rule)))
+            return set(
+                s.scalars(select(Exception_.item_key).where(Exception_.rule.in_({rule, ALL_RULES})))
+            )
 
     def exceptions_all(self) -> list[ExceptionEntry]:
         with Session(self._engine) as s:
