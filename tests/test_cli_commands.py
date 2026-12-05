@@ -102,7 +102,10 @@ def test_preview_with_rule_hides_diagnostic_counts_unless_debug(env):
 
     debug = env["invoke"]("--debug", "preview", "--rule", "r")
     assert debug.exit_code == 0, debug.output
-    assert "Unknown" in debug.output and "year min 2020 (0 matched, 3 unknown)" in debug.output
+    assert (
+        "Unknown" in debug.output
+        and "was released in 2020 or later (0 matched, 3 unknown)" in debug.output
+    )
 
 
 def test_debug_preview_breaks_down_unknown_requester_watch_results(env, monkeypatch):

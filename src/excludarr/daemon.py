@@ -134,11 +134,15 @@ def execute_batch(
     return result
 
 
-def run_daemon(config, repo, *, host, port, stop, now=utc_now):
+def run_daemon(config, repo, *, host, port, stop, now=utc_now, get_config=None, serve_http=True):
     jobs = configured_jobs(config)
-    if not jobs and config.list_proxy is None:
+    if not jobs and config.list_proxy is None and get_config is None:
         raise ConfigError("daemon needs scheduled jobs or configured list feeds")
-    server = make_server(config, repo, host, port) if config.list_proxy is not None else None
+    server = (
+        make_server(config, repo, host, port)
+        if serve_http and config.list_proxy is not None
+        else None
+    )
     server_thread = worker = None
     instance = str(uuid4())
     initialized = False
@@ -205,6 +209,21 @@ def run_daemon(config, repo, *, host, port, stop, now=utc_now):
                 with lock:
                     planner.release(outcome.unstarted)
                 worker = None
+            if worker is None and get_config is not None:
+                candidate = get_config()
+                if candidate is not None and candidate is not config:
+                    config = candidate
+                    jobs = configured_jobs(config)
+                    planner.reconfigure(
+                        jobs, config.scheduler.timezone, now(), repo.job_watermarks()
+                    )
+                    repo.scheduler_start(instance, jobs, config.scheduler.timezone, now())
+                    last_snapshot = None
+                    for job in jobs:
+                        if job.key[0] == "list" and not snapshot_valid(
+                            repo.list_snapshot(job.key[1]), fingerprint(config, job.key[1]), now()
+                        ):
+                            planner.bootstrap(job.key, now())
             with lock:
                 planner.poll(now())
                 batch = planner.take_batch(now()) if worker is None else []

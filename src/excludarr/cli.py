@@ -936,3 +936,34 @@ def schedule_status(format: FormatOpt = OutputFormat.table):
         doc.update(reporting.schedule_document(config, repo.scheduler_status(), datetime.now(UTC)))
         if format == OutputFormat.table:
             output.print_schedule(doc, Console())
+
+
+@app.command("web")
+def web_command(
+    host: Annotated[
+        str, typer.Option(help="Bind address; default is local access only.")
+    ] = "127.0.0.1",
+    port: Annotated[int, typer.Option(min=1, max=65535)] = 8989,
+    allowed_host: Annotated[
+        list[str] | None,
+        typer.Option(
+            envvar="EXCLUDARR_ALLOWED_HOSTS",
+            help="Allowed browser hostname, repeatable (env: space-separated).",
+        ),
+    ] = None,
+    secure_cookie: Annotated[
+        bool,
+        typer.Option(envvar="EXCLUDARR_SECURE_COOKIE", help="Require HTTPS for login cookies."),
+    ] = False,
+):
+    """Start the web interface, including setup without an existing config."""
+    import os
+
+    import uvicorn
+
+    from excludarr.web.app import create_app
+
+    path = state["config"] or Path(os.environ.get("EXCLUDARR_CONFIG", "excludarr.yml"))
+    application = create_app(path, allowed_hosts=allowed_host, secure_cookie=secure_cookie)
+    typer.echo(f"Excludarr web interface: http://{host}:{port}", err=True)
+    uvicorn.run(application, host=host, port=port, access_log=False)

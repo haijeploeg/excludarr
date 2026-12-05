@@ -8,3 +8,7 @@ sandbox
 **/*.pyc
 .env
 dev/.env.local
+
+**/node_modules
+**/*.tsbuildinfo
+src/excludarr/web/static

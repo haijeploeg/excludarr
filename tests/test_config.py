@@ -249,3 +249,11 @@ def test_my_providers_requires_profile_providers(minimal_cfg, streaming, where):
     put({"providers": ["Netflix"]})
     minimal_cfg["profile"] = {}
     Config.model_validate(minimal_cfg)
+
+
+def test_rule_name_reserved_for_global_exceptions(minimal_cfg):
+    minimal_cfg["rules"] = [
+        {"name": "*", "target": "radarr", "action": "unmonitor", "when": {"monitored": True}}
+    ]
+    with pytest.raises(ValidationError):
+        Config.model_validate(minimal_cfg)

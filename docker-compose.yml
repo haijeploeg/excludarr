@@ -93,6 +93,16 @@ services:
     ports: ['127.0.0.1:18990:8989']
     stop_grace_period: 5m
 
+  web:
+    <<: *tools
+    build:
+      context: .
+      dockerfile: dev/Dockerfile
+    profiles: [web]
+    entrypoint: ['python', '-m', 'dev.web']
+    ports: ['127.0.0.1:18991:8989']
+    stop_grace_period: 5m
+
 volumes:
   dev_config:
   dev_media:

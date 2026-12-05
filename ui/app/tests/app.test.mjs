@@ -1,0 +1,348 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import { JSDOM } from "jsdom";
+const directory = "../../src/excludarr/web/static/assets/";
+const bundle = await readFile(
+  directory + (await readdir(directory)).find((f) => f.endsWith(".js")),
+  "utf8",
+);
+async function render(routes) {
+  const calls = [];
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', {
+    url: "http://localhost",
+    runScripts: "outside-only",
+    pretendToBeVisual: true,
+  });
+  dom.window.fetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    const value = routes[url] ?? {};
+    return {
+      ok: !value.error,
+      json: async () => (value.error ? { detail: value.error } : value),
+    };
+  };
+  dom.window.structuredClone = structuredClone;
+  dom.window.eval(bundle);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+  await settle();
+  return { dom, calls, document: dom.window.document, settle };
+}
+test("first launch asks for administrator credentials before integration keys", async () => {
+  const { dom, document } = await render({
+    "/api/auth/status": { setup_required: true, authenticated: false },
+  });
+  assert.match(document.body.textContent, /Create your administrator login/);
+  assert.equal(document.querySelector("[name=password]").minLength, 12);
+  assert.equal(document.querySelector("[name=token]"), null);
+  assert.doesNotMatch(document.body.textContent, /setup token/i);
+  assert.doesNotMatch(document.body.textContent, /Test connection/);
+  dom.window.close();
+});
+test("authenticated fresh install opens real setup and empty provider state", async () => {
+  const { dom, document } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "absent", data: {}, secrets: {} },
+  });
+  assert.match(document.body.textContent, /Connect your library/);
+  assert.match(document.body.textContent, /Finish setup/);
+  assert.match(document.body.textContent, /No services selected/);
+  assert.ok(document.querySelector("input[type=url]") === null);
+  dom.window.close();
+});
+test("library starts empty and never inserts prototype titles", async () => {
+  const { dom, document } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "current", data: { rules: [] }, secrets: {} },
+    "/api/runtime": { pending: false },
+  });
+  assert.match(document.body.textContent, /Start with a rule/);
+  assert.equal(
+    [...document.querySelectorAll("button")].find(
+      (b) => b.textContent === "Refresh",
+    ).disabled,
+    true,
+  );
+  assert.doesNotMatch(
+    document.body.textContent,
+    /The Matrix|Fight Club|Demo daemon/,
+  );
+  dom.window.close();
+});
+test("server validation errors remain visible and do not pretend to save", async () => {
+  const { dom, document, settle, calls } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "absent", data: {}, secrets: {} },
+  });
+  dom.window.fetch = async (url, options) => {
+    calls.push({ url, options });
+    return {
+      ok: false,
+      json: async () => ({
+        detail: "Configuration changed; reload before saving",
+      }),
+    };
+  };
+  document
+    .querySelector("form")
+    .dispatchEvent(
+      new dom.window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+  await settle();
+  assert.match(
+    document.querySelector("[role=alert]").textContent,
+    /reload before saving/,
+  );
+  assert.equal(calls.at(-1).options.headers["X-CSRF-Token"], "test-csrf");
+  assert.doesNotMatch(document.body.textContent, /Saved\./);
+  dom.window.close();
+});
+
+test("saving a new rule twice updates the same rule", async (t) => {
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: { rules: [], integrations: { radarr: { url: "http://radarr" } } },
+      secrets: {},
+    },
+    "/api/runtime": {},
+    "/api/conditions": [],
+  });
+  t.after(() => dom.window.close());
+  const patches = [];
+  dom.window.fetch = async (url, options = {}) => {
+    if (url === "/api/config" && options.method === "PATCH") {
+      const body = JSON.parse(options.body);
+      patches.push(body.patch);
+      return {
+        ok: true,
+        json: async () => ({
+          revision: String(patches.length),
+          data: {
+            rules: body.patch.rules,
+            integrations: { radarr: { url: "http://radarr" } },
+          },
+          secrets: {},
+        }),
+      };
+    }
+    return {
+      ok: true,
+      json: async () => (url === "/api/conditions" ? [] : {}),
+    };
+  };
+  dom.window.location.hash = "#/rules";
+  await settle();
+  [...document.querySelectorAll("button")]
+    .find((b) => b.textContent === "New rule")
+    .click();
+  await settle();
+  for (let i = 0; i < 2; i++) {
+    document
+      .querySelector("form")
+      .dispatchEvent(
+        new dom.window.Event("submit", { bubbles: true, cancelable: true }),
+      );
+    await settle();
+  }
+  assert.equal(patches.length, 2);
+  assert.equal(patches[0].rules.length, 1);
+  assert.equal(patches[1].rules.length, 1);
+  dom.window.close();
+});
+
+test("changing a stored Trakt source to StevenLu explicitly removes old credentials", async (t) => {
+  const config = {
+    revision: "current",
+    data: {
+      rules: [],
+      list_proxy: {
+        sources: {
+          popular: {
+            type: "trakt",
+            mode: "popular",
+            media_type: "movie",
+            limit: 100,
+          },
+        },
+        lists: {},
+      },
+    },
+    secrets: {
+      "list_proxy.api_key": { configured: true, source: "file" },
+      "list_proxy.sources.popular.client_id": {
+        configured: true,
+        source: "file",
+      },
+    },
+  };
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": config,
+    "/api/runtime": {},
+    "/api/conditions": [],
+  });
+  t.after(() => dom.window.close());
+  const patches = [];
+  dom.window.fetch = async (url, options = {}) => {
+    if (url === "/api/config" && options.method === "PATCH")
+      patches.push(JSON.parse(options.body).patch);
+    return {
+      ok: true,
+      json: async () => (url === "/api/conditions" ? [] : config),
+    };
+  };
+  dom.window.location.hash = "#/lists";
+  await settle();
+  [...document.querySelectorAll("button")]
+    .find((b) => b.textContent.includes("popular") && b.classList.contains("record"))
+    .click();
+  await settle();
+  const select = [...document.querySelectorAll("select")].find((s) =>
+    [...s.options].some((o) => o.value === "stevenlu"),
+  );
+  select.value = "stevenlu";
+  select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  await settle();
+  document
+    .querySelector("#source-form")
+    .dispatchEvent(
+      new dom.window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+  await settle();
+  assert.equal(patches[0].list_proxy.sources.popular.client_id, null);
+});
+
+test("editing valid streaming rules accepts a single offer-type string", async (t) => {
+  const rule = {
+    name: "Streaming",
+    target: "radarr",
+    action: "unmonitor",
+    preview: true,
+    when: {
+      streaming: { providers: "my_providers", monetization: "flatrate" },
+    },
+  };
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: {
+        rules: [rule],
+        integrations: { radarr: { url: "http://radarr" } },
+      },
+      secrets: {},
+    },
+    "/api/runtime": {},
+    "/api/conditions": [],
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/rules/Streaming";
+  await settle();
+  const pressed = [
+    ...document.querySelectorAll('[aria-label="Offer types"] [aria-pressed="true"]'),
+  ].map((b) => b.textContent);
+  assert.deepEqual(pressed, ["subscription"]);
+});
+
+test("library loads automatically and shows a title once with all matching rules", async (t) => {
+  const match = {
+    key: "radarr:movie:1",
+    title: "Shared movie",
+    size_bytes: 1000,
+    action: "Stop monitoring",
+    evidence: [],
+    next_step: "preview",
+  };
+  const { dom, document, calls, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: { rules: [{ name: "Streaming" }, { name: "Watched" }] },
+      secrets: {},
+    },
+    "/api/runtime": {},
+    "/api/preview": {
+      rules: [
+        { name: "Streaming", matches: [{ ...match, rule: "Streaming" }] },
+        { name: "Watched", matches: [{ ...match, rule: "Watched" }] },
+      ],
+      summary: {},
+    },
+  });
+  t.after(() => dom.window.close());
+  await settle();
+  assert.equal(calls.filter((c) => c.url === "/api/preview").length, 1);
+  assert.equal(document.querySelectorAll(".media-card").length, 1);
+  assert.match(document.querySelector(".media-card").textContent, /Streaming/);
+  assert.match(document.querySelector(".media-card").textContent, /Watched/);
+  assert.match(document.body.textContent, /1 title.*2 rule matches/);
+  [...document.querySelectorAll("button")]
+    .find((b) => b.textContent === "Refresh")
+    .click();
+  await settle();
+  assert.equal(calls.filter((c) => c.url === "/api/preview").length, 2);
+  assert.equal(document.querySelectorAll(".media-card").length, 1);
+});
+
+test("same title text with different media IDs remains separate", async (t) => {
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: { rules: [{ name: "Movies" }] },
+      secrets: {},
+    },
+    "/api/runtime": {},
+    "/api/preview": {
+      rules: [
+        {
+          name: "Movies",
+          matches: [1, 2].map((id) => ({
+            key: `radarr:movie:${id}`,
+            title: "Same name",
+            size_bytes: 1,
+            rule: "Movies",
+          })),
+        },
+      ],
+      summary: {},
+    },
+  });
+  t.after(() => dom.window.close());
+  await settle();
+  assert.equal(document.querySelectorAll(".media-card").length, 2);
+});
+
+test("rule list reads each rule as a sentence with negation folded in", async (t) => {
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: {
+        integrations: { radarr: { url: "http://radarr" } },
+        rules: [
+          {
+            name: "Monitor again",
+            target: "radarr",
+            action: "monitor",
+            search: true,
+            when: { all: [{ monitored: false }, { not: { streaming: "my_providers" } }] },
+            unless: [{ tag: ["keep", "pinned"] }],
+          },
+        ],
+      },
+      secrets: {},
+    },
+    "/api/runtime": {},
+    "/api/preview": { rules: [], summary: {} },
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/rules";
+  await settle();
+  const sentence = document.querySelector(".rule-sentence").textContent;
+  assert.match(sentence, /For each movie in Radarr that is not monitored and is not streaming on my services/);
+  assert.match(sentence, /unless it is tagged keep or pinned/);
+  assert.match(sentence, /start monitoring it and search for it right away/);
+});

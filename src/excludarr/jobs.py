@@ -59,6 +59,16 @@ class Planner:
                 spec, next_occurrence(spec.schedule, base, timezone), watermark
             )
 
+    def reconfigure(self, jobs, timezone, at, watermarks):
+        replacement = Planner(jobs, timezone, at, watermarks)
+        if timezone == self.timezone:
+            for spec in jobs:
+                previous = self.states.get(spec.key)
+                if previous and previous.spec.schedule == spec.schedule:
+                    previous.spec = spec
+                    replacement.states[spec.key] = previous
+        self.states, self.timezone = replacement.states, timezone
+
     def bootstrap(self, key, at):
         state = self.states[key]
         state.pending_due = min(at, state.pending_due) if state.pending_due else at

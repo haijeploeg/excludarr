@@ -1,0 +1,454 @@
+"""Authenticated web transport; evaluation remains in the Python core."""
+
+import hmac
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import asdict
+from datetime import UTC, datetime
+from pathlib import Path
+from threading import RLock
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from excludarr.config import ConfigError
+from excludarr.config_store import ConfigConflict, ConfigStore
+from excludarr.web.auth import Auth
+
+
+class Login(BaseModel):
+    password: str = Field(min_length=1, max_length=1024)
+
+
+class Setup(Login):
+    password: str = Field(min_length=12, max_length=1024)
+
+
+class PasswordChange(BaseModel):
+    current: str = Field(min_length=1, max_length=1024)
+    new: str = Field(min_length=12, max_length=1024)
+
+
+class ConfigUpdate(BaseModel):
+    revision: str = Field(max_length=64)
+    patch: dict
+
+
+def create_app(
+    config_path: Path,
+    *,
+    allowed_hosts: list[str] | None = None,
+    secure_cookie: bool = False,
+    start_runtime: bool = True,
+) -> FastAPI:
+    store = ConfigStore(config_path)
+    from excludarr.web.runtime import WebRuntime
+
+    runtime = WebRuntime(store)
+
+    @asynccontextmanager
+    async def lifespan(application):
+        if start_runtime:
+            runtime.start()
+        yield
+        if start_runtime:
+            runtime.close()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.runtime = runtime
+    auth = Auth(store.path.parent / "web-auth.json")
+    app.state.auth, app.state.store = auth, store
+    previews = set()
+    preview_lock = RLock()
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=allowed_hosts or ["localhost", "127.0.0.1", "[::1]", "testserver"],
+    )
+
+    @app.middleware("http")
+    async def browser_boundary(request: Request, call_next):
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            origin = request.headers.get("origin")
+            if origin and urlsplit(origin).netloc != request.headers.get("host"):
+                return JSONResponse({"detail": "Request origin rejected"}, status_code=403)
+            if request.headers.get("sec-fetch-site") == "cross-site":
+                return JSONResponse({"detail": "Cross-site request rejected"}, status_code=403)
+        public = {"/api/auth/status", "/api/auth/login", "/api/auth/setup"}
+        if request.url.path.startswith("/api/") and request.url.path not in public:
+            session = auth.session(request.cookies.get("excludarr_session"))
+            if session is None:
+                return JSONResponse({"detail": "Sign in to continue"}, status_code=401)
+            if request.method not in {"GET", "HEAD", "OPTIONS"} and not hmac.compare_digest(
+                request.headers.get("x-csrf-token", ""), session[0]
+            ):
+                return JSONResponse(
+                    {"detail": "Refresh this page before trying again"}, status_code=403
+                )
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' https://image.tmdb.org https://artworks.thetvdb.com; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+        )
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, error):
+        return JSONResponse(
+            {"detail": "Invalid fields", "fields": [list(e["loc"]) for e in error.errors()]},
+            status_code=422,
+        )
+
+    @app.exception_handler(ConfigError)
+    async def config_error(request, error):
+        return JSONResponse(
+            {
+                "detail": str(error),
+                "code": "config_conflict"
+                if isinstance(error, ConfigConflict)
+                else "config_invalid",
+                "fields": getattr(error, "fields", []),
+            },
+            status_code=409 if isinstance(error, ConfigConflict) else 422,
+        )
+
+    def signed_in(response):
+        token, csrf = auth.issue()
+        response.set_cookie(
+            "excludarr_session",
+            token,
+            httponly=True,
+            samesite="strict",
+            secure=secure_cookie,
+            max_age=12 * 3600,
+        )
+        return {"csrf": csrf}
+
+    def rate_limit(request):
+        address = request.client.host if request.client else "unknown"
+        if auth.limited(address):
+            raise HTTPException(429, "Too many attempts; try again in five minutes")
+        return address
+
+    @app.get("/api/auth/status")
+    def status(request: Request):
+        record = auth.session(request.cookies.get("excludarr_session"))
+        return {
+            "setup_required": not auth.path.exists(),
+            "authenticated": bool(record),
+            "csrf": record[0] if record else None,
+        }
+
+    @app.post("/api/auth/setup")
+    def setup(body: Setup, request: Request, response: Response):
+        rate_limit(request)
+        if not auth.setup(body.password):
+            raise HTTPException(409, "Administrator already configured")
+        return signed_in(response)
+
+    @app.post("/api/auth/login")
+    def login(body: Login, request: Request, response: Response):
+        address = rate_limit(request)
+        if not auth.verify(body.password):
+            auth.failed(address)
+            raise HTTPException(401, "Invalid password")
+        return signed_in(response)
+
+    @app.post("/api/auth/password")
+    def change_password(body: PasswordChange, request: Request):
+        address = rate_limit(request)
+        if not auth.change_password(
+            body.current, body.new, keep=request.cookies.get("excludarr_session")
+        ):
+            auth.failed(address)
+            raise HTTPException(401, "Current password is incorrect")
+        return {"ok": True}
+
+    @app.post("/api/auth/logout")
+    def logout(request: Request, response: Response):
+        auth.logout(request.cookies.get("excludarr_session"))
+        response.delete_cookie("excludarr_session")
+        return {"ok": True}
+
+    @app.get("/api/config")
+    def get_config():
+        return asdict(store.read())
+
+    @app.patch("/api/config")
+    def update_config(body: ConfigUpdate):
+        current = store.read()
+        if (
+            "database" in body.patch
+            and current.revision != "absent"
+            and body.patch["database"] != current.data.get("database")
+        ):
+            raise ConfigConflict(
+                "Database changes require stopping the web server, editing YAML and restarting"
+            )
+        existing = {r["name"]: r for r in current.data.get("rules", [])}
+        for rule in body.patch.get("rules", []):
+            if rule.get("preview") is False and rule != existing.get(rule.get("name")):
+                raise ConfigError("Save changed rules in preview mode before activation")
+        return asdict(store.update(body.patch, body.revision))
+
+    @app.post("/api/integrations/{name}/test")
+    def test_integration(name: str, body: dict):
+        from excludarr.web.integrations import check_connection
+
+        return check_connection(store, name, body)
+
+    @app.get("/api/providers")
+    def providers(locale: str = "en_US"):
+        from excludarr.clients.http import IntegrationError
+        from excludarr.clients.justwatch import JustWatchClient
+
+        client = None
+        try:
+            client = JustWatchClient(locale)
+            return [asdict(p) for p in client.providers()]
+        except (IntegrationError, ValueError) as error:
+            raise ConfigError("Cannot load providers; check locale and try again") from error
+        finally:
+            if client:
+                client.http.close()
+
+    @contextmanager
+    def context():
+        from excludarr.config import database_url
+        from excludarr.storage.repo import Repo
+
+        config, revision = store.load_runtime()
+        with runtime.lock:
+            storage_config = runtime.config or config
+            repo = Repo(database_url(storage_config, store.path))
+        try:
+            yield config, revision, repo
+        finally:
+            repo._engine.dispose()
+
+    @app.get("/api/runtime")
+    def runtime_status():
+        return runtime.status()
+
+    @app.get("/api/conditions")
+    def conditions():
+        from excludarr.conditions import LEAVES
+
+        return [
+            {
+                "name": name,
+                "integrations": sorted(spec.integrations),
+                "targets": sorted(spec.targets) if spec.targets else None,
+            }
+            for name, spec in LEAVES.items()
+        ]
+
+    @app.post("/api/preview")
+    def preview_rules(body: dict):
+        from fastapi.encoders import jsonable_encoder
+
+        from excludarr.diagnostics import safe_error
+        from excludarr.web import service
+
+        with context() as (config, revision, repo):
+            name = body.get("rule")
+            if name is not None and name not in {r.name for r in config.rules}:
+                raise ConfigError("Rule not found")
+            try:
+                document = service.preview(config, repo, name)
+            except Exception as error:
+                raise ConfigError(
+                    "Preview failed; check integration connections and try again"
+                ) from error
+            with preview_lock:
+                previews.clear()
+                previews.update(
+                    (revision, r.name) for r in config.rules if name is None or r.name == name
+                )
+            document["revision"] = revision
+
+            def redact(value):
+                if isinstance(value, str):
+                    return safe_error(config, value)
+                if isinstance(value, list):
+                    return [redact(v) for v in value]
+                if isinstance(value, dict):
+                    return {k: redact(v) for k, v in value.items()}
+                return value
+
+            return redact(jsonable_encoder(document))
+
+    @app.post("/api/rules/activate")
+    def activate(body: dict):
+        name, revision = body.get("name"), body.get("revision")
+        if body.get("confirmed") is not True:
+            raise ConfigError("Confirm activation before continuing")
+        with preview_lock:
+            doc = store.read()
+            if revision != doc.revision or (revision, name) not in previews:
+                raise ConfigConflict("Preview the current saved rule before activation")
+            rules = doc.data.get("rules", [])
+            for rule in rules:
+                if rule["name"] == name:
+                    rule["preview"] = False
+            result = asdict(store.update({"rules": rules}, revision))
+            previews.clear()
+            return result
+
+    @app.get("/api/records/{kind}")
+    def records(kind: str):
+        with context() as (config, _revision, repo):
+            if kind == "Grace queue":
+                items = [asdict(r) for r in repo.queue_all()]
+            elif kind == "Exceptions":
+                items = [asdict(r) for r in repo.exceptions_all()]
+            elif kind == "Activity":
+                items = [asdict(r) for r in repo.history()]
+            elif kind == "Lists":
+                items = [
+                    {"name": name, "endpoint": "/lists/" + name, "on_unknown": rule.on_unknown}
+                    for name, rule in (config.list_proxy.lists.items() if config.list_proxy else [])
+                ]
+            else:
+                raise HTTPException(404, "Page not found")
+            return {"items": items}
+
+    @app.post("/api/exceptions/add")
+    def add_exception(body: dict):
+        from excludarr.locking import execution_lock
+        from excludarr.storage.repo import ALL_RULES
+
+        fields = [body.get(k) for k in ("rule", "item_key", "title")]
+        if not all(isinstance(v, str) and v for v in fields):
+            raise ConfigError("Select a title and rule")
+        with context() as (config, _, repo), execution_lock(str(repo._engine.url)):
+            if body["rule"] != ALL_RULES and body["rule"] not in {r.name for r in config.rules}:
+                raise ConfigError("Rule not found; reload and try again")
+            # A queued row for this title is dropped by the next run, which skips exceptions.
+            repo.exception_add(*fields)
+        return {"ok": True}
+
+    @app.post("/api/exceptions/remove")
+    def remove_exception(body: dict):
+        from excludarr.locking import execution_lock
+
+        with context() as (_, _, repo), execution_lock(str(repo._engine.url)):
+            repo.exception_remove(body["rule"], body["item_key"])
+        return {"ok": True}
+
+    @app.post("/api/rescue")
+    def rescue_item(body: dict):
+        from excludarr import engine
+        from excludarr.facts import Clients, Context
+        from excludarr.items import build_radarr_items, build_sonarr_items
+        from excludarr.locking import execution_lock
+
+        if (
+            not isinstance(body.get("rule"), str)
+            or not isinstance(body.get("item_key"), str)
+            or not isinstance(body.get("forever", False), bool)
+        ):
+            raise ConfigError("Select a queued title and rescue mode")
+        warnings = []
+        with context() as (config, _, repo), execution_lock(str(repo._engine.url)):
+            row = repo.queue_for(body["rule"]).get(body["item_key"])
+            if row is None:
+                raise ConfigConflict("Title is no longer queued; reload the queue")
+            repo.queue_remove(row.rule, row.item_key)
+            if body.get("forever"):
+                repo.exception_add(row.rule, row.item_key, row.title)
+            if config.integrations.plex:
+                clients = Clients.from_config(config)
+                try:
+                    target, kind = row.item_key.split(":")[:2]
+                    items = (
+                        build_radarr_items(clients.radarr)
+                        if target == "radarr"
+                        else build_sonarr_items(clients.sonarr, kind)
+                    )
+                    warning = engine._uncollect(
+                        Context(config, clients, repo, datetime.now(UTC)),
+                        next((i for i in items if i.key == row.item_key), None),
+                    )
+                    if warning:
+                        warnings.append("Rescued, but Leaving Soon collection cleanup failed")
+                except Exception:  # noqa: BLE001 - cleanup must not undo rescue
+                    warnings.append("Rescued, but Leaving Soon collection cleanup failed")
+                finally:
+                    clients.close()
+        return {"ok": True, "warnings": warnings}
+
+    @app.post("/api/lists/refresh")
+    def refresh_feed(body: dict):
+        from excludarr.execution import execute_feed
+
+        with context() as (config, _, repo):
+            name = body.get("name")
+            if (
+                not isinstance(name, str)
+                or not config.list_proxy
+                or name not in config.list_proxy.lists
+            ):
+                raise ConfigError("List not found")
+            try:
+                return execute_feed(config, name, repo, datetime.now(UTC))
+            except Exception as error:
+                raise ConfigError("List refresh failed; check sources and credentials") from error
+
+    @app.get("/api/feed-key")
+    def feed_key():
+        # The feed key only authorizes list feeds; it is the one secret the UI may reveal.
+        config, _ = store.load_runtime()
+        if not config.list_proxy:
+            raise HTTPException(404, "No list API key configured")
+        source = store.read().secrets.get("list_proxy.api_key", {}).get("source", "file")
+        return {"api_key": config.list_proxy.api_key.get_secret_value(), "source": source}
+
+    @app.get("/api/lists/{name}")
+    def list_contents(name: str):
+        with context() as (config, _, repo):
+            if not config.list_proxy or name not in config.list_proxy.lists:
+                raise HTTPException(404, "List not found")
+            snapshot = repo.list_snapshot(name)
+            report = (snapshot and snapshot.report) or {}
+            return {
+                "refreshed_at": snapshot and snapshot.successful_at,
+                "error": snapshot and snapshot.last_error,
+                "summary": report.get("summary"),
+                "items": report.get("items", []),
+            }
+
+    @app.get("/lists/{slug}")
+    def feed(slug: str, request: Request):
+        from excludarr.lists.service import fingerprint, snapshot_valid
+
+        with context() as (config, _, repo):
+            keys = request.query_params.getlist("apikey")
+            proxy = config.list_proxy
+            if (
+                not proxy
+                or len(keys) != 1
+                or not hmac.compare_digest(
+                    keys[0].encode(), proxy.api_key.get_secret_value().encode()
+                )
+            ):
+                raise HTTPException(401, "Invalid list API key")
+            if slug not in proxy.lists:
+                raise HTTPException(404, "List not found")
+            snapshot = repo.list_snapshot(slug)
+            if not snapshot_valid(snapshot, fingerprint(config, slug), datetime.now(UTC)):
+                raise HTTPException(503, "No valid snapshot; refresh this list")
+            return snapshot.payload
+
+    static = Path(__file__).parent / "static"
+    if static.is_dir():
+        from fastapi.staticfiles import StaticFiles
+
+        app.mount("/", StaticFiles(directory=static, html=True), name="web")
+
+    return app

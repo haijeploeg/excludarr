@@ -1,0 +1,473 @@
+import { useMemo, useState } from "react";
+import { CircleCheck, Plug, Save, Search } from "lucide-react";
+import { api, type Json } from "./api";
+import type { Shared } from "./types";
+import { SERVICES } from "./lib";
+import { Field, Modal, Pill, Section, Toolbar, ToolButton } from "./ui";
+
+const secretKey = (name: string) => (name === "plex" ? "token" : "api_key");
+
+function ConnectionForm({
+  name,
+  value,
+  onChange,
+  configured,
+}: {
+  name: string;
+  value: Json;
+  onChange: (v: Json) => void;
+  configured: boolean;
+}) {
+  const key = secretKey(name);
+  const id = (f: string) => `${name}-${f}`;
+  return (
+    <>
+      <Field label="URL" htmlFor={id("url")}>
+        <input
+          id={id("url")}
+          type="url"
+          required
+          value={value.url || ""}
+          placeholder={`http://${name}:${SERVICES[name].port}`}
+          onChange={(e) => onChange({ ...value, url: e.target.value })}
+        />
+      </Field>
+      <Field label={name === "plex" ? "Plex token" : "API key"} htmlFor={id("key")} help={configured ? "Stored. Leave empty to keep it." : undefined}>
+        <input
+          id={id("key")}
+          type="password"
+          autoComplete="off"
+          value={value[key] || ""}
+          placeholder={configured ? "••••••••" : name === "plex" ? "X-Plex-Token" : "API key"}
+          onChange={(e) => {
+            const next = { ...value };
+            if (e.target.value) next[key] = e.target.value;
+            else delete next[key];
+            onChange(next);
+          }}
+        />
+      </Field>
+      {name === "plex" && (
+        <Field label="Collection name" htmlFor={id("collection")} help="Used by rules that show queued titles in Plex.">
+          <input
+            id={id("collection")}
+            value={value.leaving_soon_collection || ""}
+            placeholder="Leaving Soon"
+            onChange={(e) => onChange({ ...value, leaving_soon_collection: e.target.value || undefined })}
+          />
+        </Field>
+      )}
+      <Field label="Certificates">
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={value.verify_ssl !== false}
+            onChange={(e) => onChange({ ...value, verify_ssl: e.target.checked })}
+          />
+          Verify TLS certificates
+        </label>
+      </Field>
+    </>
+  );
+}
+
+function ProviderPicker({
+  locale,
+  setLocale,
+  providers,
+  setProviders,
+  work,
+  busy,
+}: {
+  locale: string;
+  setLocale: (v: string) => void;
+  providers: string[];
+  setProviders: (v: string[]) => void;
+  work: Shared["work"];
+  busy: boolean;
+}) {
+  const [options, setOptions] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const shown = useMemo(() => {
+    const all = [...new Set([...providers, ...options])];
+    return all.filter((p) => p.toLowerCase().includes(query.toLowerCase()));
+  }, [options, providers, query]);
+  return (
+    <>
+      <Field label="Country" htmlFor="locale" help="Language and country code, for example nl_NL or en_US.">
+        <div className="inline-fields">
+          <input
+            id="locale"
+            className="short"
+            value={locale}
+            required
+            pattern="[a-z]{2}_[A-Z]{2}"
+            placeholder="nl_NL"
+            onChange={(e) => {
+              setLocale(e.target.value);
+              setOptions([]);
+            }}
+          />
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() =>
+              work(async () => {
+                const list: Json[] = await api(`/providers?locale=${encodeURIComponent(locale)}`);
+                setOptions(list.map((p) => p.clear_name));
+              })
+            }
+          >
+            Load services
+          </button>
+        </div>
+      </Field>
+      <Field label="Your services" help="“My services” in streaming conditions means these.">
+        {providers.length ? (
+          <p className="pills">
+            {providers.map((p) => (
+              <Pill key={p} tone="violet">
+                {p}
+              </Pill>
+            ))}
+          </p>
+        ) : (
+          <p className="hint">No services selected. Load the services for your country and tick the ones you pay for.</p>
+        )}
+        {(options.length > 0 || providers.length > 0) && (
+          <>
+            {options.length > 12 && (
+              <label className="search">
+                <Search size={16} aria-hidden />
+                <input
+                  type="search"
+                  aria-label="Filter services"
+                  placeholder="Filter services"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </label>
+            )}
+            <div className="provider-grid">
+              {shown.map((p) => (
+                <label className="check" key={p}>
+                  <input
+                    type="checkbox"
+                    checked={providers.includes(p)}
+                    onChange={(e) => setProviders(e.target.checked ? [...providers, p] : providers.filter((x) => x !== p))}
+                  />
+                  {p}
+                </label>
+              ))}
+            </div>
+          </>
+        )}
+      </Field>
+    </>
+  );
+}
+
+function Timezone({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const zones = useMemo(() => {
+    try {
+      return (Intl as any).supportedValuesOf("timeZone") as string[];
+    } catch {
+      return [];
+    }
+  }, []);
+  return (
+    <Field label="Timezone" htmlFor="timezone" help="Schedules follow this timezone, including daylight saving time.">
+      <input id="timezone" list="timezones" required value={value} placeholder="Europe/Amsterdam" onChange={(e) => onChange(e.target.value)} />
+      <datalist id="timezones">
+        {zones.map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
+    </Field>
+  );
+}
+
+/** First run: one form, saved at once, so the configuration is valid from the start. */
+export function Setup({ doc, busy, work, save }: Shared) {
+  const [values, setValues] = useState<Json>({});
+  const [tested, setTested] = useState<string[]>([]);
+  const [locale, setLocale] = useState("en_US");
+  const [providers, setProviders] = useState<string[]>([]);
+  const [timezone, setTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  return (
+    <div className="content setup">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          work(async () => {
+            await save({ integrations: values, profile: { locale, providers }, scheduler: { timezone }, rules: [] });
+          });
+        }}
+      >
+        <h1>Connect your library</h1>
+        <p className="lead">Excludarr needs Radarr, Sonarr or both. The other services unlock extra conditions and can be added later.</p>
+        {[
+          ["Radarr and Sonarr", ["radarr", "sonarr"]],
+          ["Optional", ["plex", "tautulli", "seerr"]],
+        ].map(([group, names]) => (
+          <div key={group as string}>
+            <h2 className="setup-group">{group}</h2>
+            {(names as string[]).map((name) => (
+              <div className={"setup-card" + (values[name] ? " on" : "")} key={name}>
+                <label className="setup-card-head">
+                  <input
+                    type="checkbox"
+                    checked={!!values[name]}
+                    onChange={(e) => setValues({ ...values, [name]: e.target.checked ? { url: "" } : undefined })}
+                  />
+                  <strong>{SERVICES[name].label}</strong>
+                  <span className="meta">{SERVICES[name].purpose}</span>
+                </label>
+                {values[name] && (
+                  <>
+                    <ConnectionForm
+                      name={name}
+                      value={values[name]}
+                      configured={!!doc.secrets[`integrations.${name}.${secretKey(name)}`]?.configured}
+                      onChange={(v) => {
+                        setValues({ ...values, [name]: v });
+                        setTested(tested.filter((t) => t !== name));
+                      }}
+                    />
+                    <Field label="">
+                      <div className="inline-fields">
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={busy || !values[name].url}
+                          onClick={() =>
+                            work(async () => {
+                              await api(`/integrations/${name}/test`, values[name]);
+                              setTested([...tested, name]);
+                            })
+                          }
+                        >
+                          <Plug size={16} aria-hidden /> Test
+                        </button>
+                        {tested.includes(name) && (
+                          <span className="ok" role="status">
+                            <CircleCheck size={16} aria-hidden /> Connected
+                          </span>
+                        )}
+                      </div>
+                    </Field>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        ))}
+        <div className="setup-gap" />
+        <Section title="Streaming services">
+          <ProviderPicker locale={locale} setLocale={setLocale} providers={providers} setProviders={setProviders} work={work} busy={busy} />
+        </Section>
+        <Section title="Schedule">
+          <Timezone value={timezone} onChange={setTimezone} />
+        </Section>
+        <div className="form-foot">
+          <button className="primary" disabled={busy}>
+            {busy ? "Saving…" : "Finish setup"}
+          </button>
+          <span className="hint">Saving never runs a rule.</span>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function Settings(props: Shared & { section: string; error: string }) {
+  const { doc, busy, work, save, section, error } = props;
+  const integrations: Json = doc.data.integrations || {};
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Json>({});
+  const [tested, setTested] = useState("");
+  const [locale, setLocale] = useState(doc.data.profile?.locale || "en_US");
+  const [providers, setProviders] = useState<string[]>(doc.data.profile?.providers || []);
+  const [timezone, setTimezone] = useState(doc.data.scheduler?.timezone || "UTC");
+  const configured = (name: string) => !!doc.secrets[`integrations.${name}.${secretKey(name)}`]?.configured;
+  function open(name: string) {
+    setEditing(name);
+    setDraft(structuredClone(integrations[name] || { url: "" }));
+    setTested("");
+  }
+  if (section === "connections" || !section)
+    return (
+      <>
+        <div className="content">
+          <p className="stats">Radarr or Sonarr is required. The other services add conditions and clean-up steps.</p>
+          <div className="service-grid">
+            {Object.entries(SERVICES).map(([name, s]) => (
+              <button key={name} className="service" onClick={() => open(name)}>
+                <span className="service-head">
+                  <strong>{s.label}</strong>
+                  {integrations[name] ? <Pill tone="green">Configured</Pill> : <Pill>Not set up</Pill>}
+                </span>
+                <span className="meta">{s.purpose}</span>
+                <span className="url">{integrations[name]?.url || "Select to connect"}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <Modal
+          open={!!editing}
+          onClose={() => setEditing(null)}
+          title={editing ? `${SERVICES[editing].label} connection` : ""}
+          footer={
+            editing && (
+              <>
+                {integrations[editing] && (
+                  <button
+                    className="danger-outline push-left"
+                    disabled={busy}
+                    onClick={() =>
+                      work(async () => {
+                        await save({ integrations: { [editing]: null } });
+                        setEditing(null);
+                      })
+                    }
+                  >
+                    Remove
+                  </button>
+                )}
+                {tested && (
+                  <span className="ok" role="status">
+                    <CircleCheck size={16} aria-hidden /> {tested}
+                  </span>
+                )}
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    work(async () => {
+                      setTested("");
+                      await api(`/integrations/${editing}/test`, draft);
+                      setTested("Connected");
+                    })
+                  }
+                >
+                  <Plug size={16} aria-hidden /> Test
+                </button>
+                <button type="submit" form="connection-form" className="primary" disabled={busy}>
+                  Save
+                </button>
+              </>
+            )
+          }
+        >
+          {error && (
+            <p className="banner red" role="alert">
+              {error}
+            </p>
+          )}
+          {editing && (
+            <form
+              id="connection-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                work(async () => {
+                  await save({ integrations: { [editing]: draft } });
+                  setEditing(null);
+                });
+              }}
+            >
+              <ConnectionForm name={editing} value={draft} configured={configured(editing)} onChange={(v) => { setDraft(v); setTested(""); }} />
+            </form>
+          )}
+        </Modal>
+      </>
+    );
+  return (
+    <>
+      <Toolbar>
+        <ToolButton icon={Save} label="Save" type="submit" form="settings-form" disabled={busy} />
+      </Toolbar>
+      <div className="content">
+        <form
+          id="settings-form"
+          className="narrow"
+          onSubmit={(e) => {
+            e.preventDefault();
+            work(async () => {
+              await save(
+                section === "streaming"
+                  ? { profile: { ...doc.data.profile, locale, providers } }
+                  : { scheduler: { timezone } },
+              );
+            });
+          }}
+        >
+          {section === "streaming" ? (
+            <Section title="Streaming services">
+              <ProviderPicker locale={locale} setLocale={setLocale} providers={providers} setProviders={setProviders} work={work} busy={busy} />
+            </Section>
+          ) : (
+            <Section title="Schedule">
+              <Timezone value={timezone} onChange={setTimezone} />
+            </Section>
+          )}
+        </form>
+        {section === "general" && <PasswordForm busy={busy} work={work} />}
+      </div>
+    </>
+  );
+}
+
+function PasswordForm({ busy, work }: Pick<Shared, "busy" | "work">) {
+  const [current, setCurrent] = useState(""),
+    [next, setNext] = useState(""),
+    [confirm, setConfirm] = useState(""),
+    [done, setDone] = useState(false);
+  const mismatch = !!confirm && confirm !== next;
+  return (
+    <form
+      className="narrow"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setDone(false);
+        work(async () => {
+          await api("/auth/password", { current, new: next });
+          setCurrent("");
+          setNext("");
+          setConfirm("");
+          setDone(true);
+        });
+      }}
+    >
+      <Section title="Password">
+        <Field label="Current password" htmlFor="pw-current">
+          <input id="pw-current" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />
+        </Field>
+        <Field label="New password" htmlFor="pw-new" help="At least 12 characters. Other signed-in browsers are signed out.">
+          <input id="pw-new" type="password" autoComplete="new-password" required minLength={12} value={next} onChange={(e) => setNext(e.target.value)} />
+        </Field>
+        <Field label="Confirm new password" htmlFor="pw-confirm" help={mismatch ? "Passwords do not match." : undefined}>
+          <input
+            id="pw-confirm"
+            type="password"
+            autoComplete="new-password"
+            required
+            aria-invalid={mismatch}
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+          />
+        </Field>
+        <div className="form-foot">
+          <button className="secondary" disabled={busy || mismatch || !confirm}>
+            Change password
+          </button>
+          {done && (
+            <span className="ok" role="status">
+              <CircleCheck size={16} aria-hidden /> Password changed
+            </span>
+          )}
+        </div>
+      </Section>
+    </form>
+  );
+}

@@ -72,6 +72,23 @@ excludarr preview                         # matching items, sizes and reasons
 
 ## 🐳 Docker
 
+The image starts the web interface by default. Open http://your-server:8989, create a password
+and set everything up in the browser; it writes `/config/excludarr.yml` for you.
+
+```yaml
+services:
+  excludarr:
+    image: ghcr.io/haijeploeg/excludarr
+    ports:
+      - 8989:8989
+    environment:
+      EXCLUDARR_ALLOWED_HOSTS: "localhost your-server"   # hostnames you browse to
+    volumes:
+      - ./config:/config               # excludarr.yml, web-auth.json, database
+```
+
+Prefer cron and YAML only? Run without the web interface:
+
 ```yaml
 services:
   excludarr:
@@ -458,3 +475,8 @@ Use `make` to list development shortcuts, `make dev ARGS="preview"` to run the C
 inside the stack, and `make dev-shell` for an interactive shell. See the stack guide
 for one-time setup and manual scenarios. Edit `dev/excludarr.yml` directly; all rules
 start in preview, and CLI/shell/daemon use the same file without a rebuild.
+
+## Web interface
+
+Run `excludarr --config ./excludarr.yml web` for browser setup and management.
+See [web setup, security and development](docs/web-ui.md). Existing CLI, daemon and cron use remain available.

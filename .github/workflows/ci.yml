@@ -36,9 +36,23 @@ jobs:
       - run: pip install -e '.[dev]'
       - run: pytest -q
 
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ui/app/package-lock.json
+      - run: npm ci
+        working-directory: ui/app
+      - run: npm test
+        working-directory: ui/app
+
   # Conventional commits on main decide the next version; no release-worthy commits, no release.
   release:
-    needs: [lint, test]
+    needs: [lint, test, web]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:
@@ -57,6 +71,13 @@ jobs:
           fetch-depth: 0
       # Release exactly the commit that passed the tests, even if main moved on.
       - run: git reset --hard ${{ github.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ui/app/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: ui/app
       - id: release
         uses: python-semantic-release/python-semantic-release@v10.7.0
         with:

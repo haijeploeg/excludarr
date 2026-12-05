@@ -118,6 +118,8 @@ class Rule(BaseModel):
 
     @model_validator(mode="after")
     def _level(self):
+        if self.name == "*":
+            raise ConfigError("rule name '*' is reserved for exceptions that apply to every rule")
         if self.level is None:
             self.level = "movie" if self.target == "radarr" else "season"
         elif (self.level == "movie") != (self.target == "radarr"):
