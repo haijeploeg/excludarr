@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.7.2 (2026-12-06)
+
+### Bug Fixes
+
+- **deps**: Update croniter requirement from <7,>=6.0 to >=6.0,<8
+  ([`71a1bee`](https://github.com/haijeploeg/excludarr/commit/71a1beef2eb63c7fedef6619991ff00928983410))
+
+
 ## v2.7.1 (2026-12-06)
 
 ### Bug Fixes
