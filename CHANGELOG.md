@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v2.8.0 (2026-12-06)
+
+### Bug Fixes
+
+- **web**: Serve feeds to any host and keep config ownership on save
+  ([`a9b6192`](https://github.com/haijeploeg/excludarr/commit/a9b61927f35f72c06666bf6ed1f1c79973961f77))
+
+### Features
+
+- **web**: Add browser interface for setup, rules, lists and exceptions
+  ([`8615133`](https://github.com/haijeploeg/excludarr/commit/8615133ad2f0a17fa40bed3dca2e4489ce1a8f78))
+
+
 ## v2.7.2 (2026-12-06)
 
 ### Bug Fixes
