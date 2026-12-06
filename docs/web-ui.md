@@ -37,7 +37,7 @@ docker run -d -p 8989:8989 \
   ghcr.io/haijeploeg/excludarr
 ```
 
-Without a command the image starts the web interface on port 8989; open it and create the administrator password. `EXCLUDARR_ALLOWED_HOSTS` lists the hostnames or IP addresses you type in the browser (space-separated); other Host headers are rejected to block DNS rebinding. Any explicit command (`run`, `preview`, `daemon`, ...) and `CRON_MODE=true` behave as before. The runtime image contains compiled assets and does not require Node.
+Without a command the image starts the web interface on port 8989; open it and create the administrator password. `EXCLUDARR_ALLOWED_HOSTS` lists the hostnames or IP addresses you type in the browser (space-separated); other Host headers are rejected to block DNS rebinding. Feed URLs (`/lists/...`) are exempt, so Radarr and Sonarr can use a Docker service name; the list API key protects them. Mount the `/config` directory, not the single YAML file: a single-file bind mount cannot be replaced atomically, so saves fall back to an in-place write. Any explicit command (`run`, `preview`, `daemon`, ...) and `CRON_MODE=true` behave as before. The runtime image contains compiled assets and does not require Node.
 
 The list API key can be generated, shown and copied in Lists → Feed access; the Feed URL button copies a ready-to-paste URL including the key. The administrator password can be changed in Settings → General; other signed-in browsers are signed out.
 
