@@ -105,6 +105,7 @@ class Sort(StrEnum):
     title = "title"
     size = "size"
     date = "date"
+    year = "year"
 
 
 class MediaType(StrEnum):
@@ -112,7 +113,7 @@ class MediaType(StrEnum):
     series = "series"
 
 
-SortOpt = Annotated[Sort | None, typer.Option("--sort", help="Sort by title, size or date.")]
+SortOpt = Annotated[Sort | None, typer.Option("--sort", help="Sort by title, size, date or year.")]
 RuleOpt = Annotated[str | None, typer.Option("--rule", help="Only this rule.")]
 MediaTypeOpt = Annotated[
     MediaType | None, typer.Option("--type", help="Only movies (Radarr) or series (Sonarr).")
