@@ -286,6 +286,53 @@ test("library loads automatically and shows a title once with all matching rules
   assert.equal(document.querySelectorAll(".media-card").length, 1);
 });
 
+test("library sorts titles by the chosen order and remembers it", async (t) => {
+  const movie = (id, title, size_bytes, year, added) => ({
+    key: `radarr:movie:${id}`, title, size_bytes, year, added, rule: "Movies",
+  });
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "current", data: { rules: [{ name: "Movies" }] }, secrets: {} },
+    "/api/runtime": {},
+    "/api/preview": {
+      rules: [
+        {
+          name: "Movies",
+          matches: [
+            movie(1, "Bravo", 2, null, null),
+            movie(2, "alpha", 1, 1999, "2020-01-02T00:00:00+00:00"),
+            movie(3, "Charlie", 5, 2010, "2020-01-01T00:00:00+00:00"),
+          ],
+        },
+      ],
+      summary: {},
+    },
+  });
+  t.after(() => dom.window.close());
+  await settle();
+  const titles = () =>
+    [...document.querySelectorAll(".media-card")].map((c) =>
+      ["alpha", "Bravo", "Charlie"].find((name) => c.textContent.includes(name)),
+    );
+  const select = [...document.querySelectorAll("label")]
+    .find((l) => l.textContent.includes("Sort titles by"))
+    .querySelector("select");
+  const expected = {
+    "": ["Bravo", "alpha", "Charlie"],
+    title: ["alpha", "Bravo", "Charlie"],
+    size: ["Charlie", "Bravo", "alpha"],
+    date: ["Charlie", "alpha", "Bravo"],
+    year: ["alpha", "Charlie", "Bravo"],
+  };
+  for (const [value, order] of Object.entries(expected)) {
+    select.value = value;
+    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+    await settle();
+    assert.deepEqual(titles(), order, value);
+  }
+  assert.equal(dom.window.localStorage.getItem("excludarr.sort"), "year");
+});
+
 test("same title text with different media IDs remains separate", async (t) => {
   const { dom, document, settle } = await render({
     "/api/auth/status": { authenticated: true, csrf: "test-csrf" },

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  ArrowUpDown,
   CircleDashed,
   Clapperboard,
   ExternalLink,
@@ -73,6 +74,44 @@ export function groupMatches(document: Json | null) {
   return [...byKey.values()];
 }
 
+export const SORTS: Record<string, string> = {
+  "": "Rule order",
+  title: "Title",
+  size: "Largest first",
+  date: "Oldest added",
+  year: "Oldest release",
+};
+
+/** Missing values sort last; mirrors `excludarr --sort` in the CLI. */
+export function sortTitles(groups: Json[][], by: string) {
+  const key: Record<string, (m: Json) => number> = {
+    size: (m) => -(m.size_bytes || 0),
+    date: (m) => (m.added ? Date.parse(m.added) : Infinity),
+    year: (m) => m.year ?? Infinity,
+  };
+  if (by === "title")
+    return [...groups].sort((a, b) => a[0].title.localeCompare(b[0].title, undefined, { sensitivity: "base" }));
+  if (!key[by]) return groups;
+  // Infinity - Infinity is NaN, which sort() treats as equal.
+  return [...groups].sort((a, b) => key[by](a[0]) - key[by](b[0]));
+}
+
+function remembered(name: string, fallback: string) {
+  try {
+    return localStorage.getItem(name) || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function remember(name: string, value: string) {
+  try {
+    localStorage.setItem(name, value);
+  } catch {
+    /* per-viewer convenience only */
+  }
+}
+
 function links(m: Json) {
   const ids = m.ids || {};
   const out: [string, string][] = [];
@@ -88,13 +127,8 @@ export function Library({ doc, work, busy, go }: Shared) {
   const ruleOf = (name: string) => rules.find((r) => r.name === name);
   const toneOf = (rule: string): Tone => ACTIONS[ruleOf(rule)?.action]?.tone || "grey";
   const [data, setData] = useState<Json | null>(null);
-  const [view, setView] = useState(() => {
-    try {
-      return localStorage.getItem("excludarr.view") || "posters";
-    } catch {
-      return "posters";
-    }
-  });
+  const [view, setView] = useState(() => remembered("excludarr.view", "posters"));
+  const [sort, setSort] = useState(() => remembered("excludarr.sort", ""));
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<Json[] | null>(null);
   const refresh = () =>
@@ -107,15 +141,19 @@ export function Library({ doc, work, busy, go }: Shared) {
   }, [doc.revision]);
   function pick(v: string) {
     setView(v);
-    try {
-      localStorage.setItem("excludarr.view", v);
-    } catch {
-      /* per-viewer convenience only */
-    }
+    remember("excludarr.view", v);
+  }
+  function order(v: string) {
+    setSort(v);
+    remember("excludarr.sort", v);
   }
   const titles = useMemo(
-    () => groupMatches(data).filter((ms) => !filter || ms.some((m) => m.rule === filter)),
-    [data, filter],
+    () =>
+      sortTitles(
+        groupMatches(data).filter((ms) => !filter || ms.some((m) => m.rule === filter)),
+        sort,
+      ),
+    [data, filter, sort],
   );
   const matchCount = titles.reduce((n, ms) => n + ms.length, 0);
   const unknown = (data?.rules || []).reduce(
@@ -135,6 +173,17 @@ export function Library({ doc, work, busy, go }: Shared) {
                 <option value="">All rules</option>
                 {rules.map((r) => (
                   <option key={r.name}>{r.name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="tool-select">
+              <ArrowUpDown size={18} aria-hidden />
+              <span className="sr-only">Sort titles by</span>
+              <select value={sort} onChange={(e) => order(e.target.value)}>
+                {Object.entries(SORTS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
                 ))}
               </select>
             </label>
