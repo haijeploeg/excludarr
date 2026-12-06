@@ -290,6 +290,17 @@ def _fully_watched(p, item: MediaItem, ctx: Context) -> Observation | UnknownRea
     return Observation(w.fully_watched == p, {"fully_watched": w.fully_watched})
 
 
+def _fully_watched_by(p, item: MediaItem, ctx: Context) -> Observation | UnknownReason | None:
+    w = ctx.watch(item)
+    if w is None:
+        return None
+    seen = p in w.fully_watched_by
+    # Same wait as fully_watched: a season delete would unmonitor the unaired episodes.
+    if seen and w.fully_watched is None:
+        return UnknownReason.STILL_AIRING
+    return Observation(seen, {"user": p, "fully_watched_by": seen})
+
+
 def _watch_age(p, w, ctx):
     return {
         "last_played_at": _timestamp(w.last_watched),
@@ -487,10 +498,7 @@ LEAVES: dict[str, LeafSpec] = {
     ),
     "fully_watched_by": LeafSpec(
         _user,
-        _watch(
-            lambda p, w, c: p in w.fully_watched_by,
-            lambda p, w, c: {"user": p, "fully_watched_by": p in w.fully_watched_by},
-        ),
+        _fully_watched_by,
         lambda v: f"fully watched by {v}",
         TAUTULLI,
     ),

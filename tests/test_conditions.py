@@ -249,6 +249,16 @@ def test_fully_watched_unknown_while_season_airing():
         assert reasons == {UnknownReason.STILL_AIRING}
 
 
+def test_fully_watched_by_waits_while_season_airing():
+    ctx = FakeContext(watch=watch(plays=2, full=None, full_by={"bob"}))
+    reasons = set()
+    cond = parse_condition({"fully_watched_by": "bob"})
+    assert evaluate(cond, season(), ctx, unknown_reasons=reasons) is None
+    assert reasons == {UnknownReason.STILL_AIRING}
+    # alice has not seen every aired episode: false, as fully_watched would be
+    assert evaluate(parse_condition({"fully_watched_by": "alice"}), season(), ctx) is False
+
+
 def test_seerr_leaves():
     reqs = [request(100, ("alice",)), request(10, ("bob", "bob@x"), rid=2)]
     ctx = FakeContext(requests=reqs, watch=watch(40, {"bob@x": 40, "alice": 1}))
