@@ -158,3 +158,22 @@ def test_nested_rule_round_trip_retains_action_options_and_order(tmp_path):
     result = store.update({"rules": [edited]}, first.revision)
     assert result.data["rules"][0] == rule | {"name": "Renamed"}
     assert load_config(store.path)[0].rules[0].search
+
+
+def test_save_keeps_mode_and_writes_in_place_on_bind_mounted_file(tmp_path, monkeypatch):
+    import errno
+
+    path = tmp_path / "excludarr.yml"
+    store = ConfigStore(path)
+    doc = store.update(setup_document(), "absent")
+    os.chmod(path, 0o644)
+    doc = store.update({"integrations": {"radarr": {"url": "http://radarr:1"}}}, doc.revision)
+    assert os.stat(path).st_mode & 0o777 == 0o644
+
+    def busy(*_):
+        raise OSError(errno.EBUSY, "Device or resource busy")
+
+    monkeypatch.setattr(os, "replace", busy)
+    store.update({"integrations": {"radarr": {"url": "http://radarr:2"}}}, doc.revision)
+    assert load_config(path)[0].integrations.radarr.url == "http://radarr:2"
+    assert [p.name for p in tmp_path.iterdir() if p.suffix == ".tmp"] == []

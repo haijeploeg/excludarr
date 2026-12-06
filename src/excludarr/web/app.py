@@ -19,6 +19,17 @@ from excludarr.config_store import ConfigConflict, ConfigStore
 from excludarr.web.auth import Auth
 
 
+class BrowserHostOnly(TrustedHostMiddleware):
+    """Host check for the browser UI; feeds are key-authenticated and fetched by Radarr/Sonarr,
+    which often use a Docker service name that is not an allowed browser host."""
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["path"].startswith("/lists/"):
+            await self.app(scope, receive, send)
+        else:
+            await super().__call__(scope, receive, send)
+
+
 class Login(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
 
@@ -64,7 +75,7 @@ def create_app(
     previews = set()
     preview_lock = RLock()
     app.add_middleware(
-        TrustedHostMiddleware,
+        BrowserHostOnly,
         allowed_hosts=allowed_hosts or ["localhost", "127.0.0.1", "[::1]", "testserver"],
     )
 

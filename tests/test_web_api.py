@@ -274,6 +274,11 @@ def test_list_contents_show_included_and_excluded_titles(tmp_path, respx_mock):
         )
         assert "feed-secret" not in str(body)
         assert client.get("/api/lists/nope").status_code == 404
+        # Radarr fetches feeds by Docker service name: only the key guards feeds.
+        docker = {"Host": "excludarr:8989"}
+        assert client.get("/lists/movies?apikey=feed-secret", headers=docker).status_code == 200
+        assert client.get("/lists/movies?apikey=wrong", headers=docker).status_code == 401
+        assert client.get("/api/auth/status", headers=docker).status_code == 400
 
 
 def test_list_key_reveal_requires_session_and_reports_source(tmp_path):

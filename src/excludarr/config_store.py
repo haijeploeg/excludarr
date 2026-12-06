@@ -1,10 +1,12 @@
 """Round-trip configuration edits with revision checks and write-only secrets."""
 
 import copy
+import errno
 import hashlib
 import io
 import os
 import re
+import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -117,6 +119,29 @@ def _merge(target, patch):
             target[key] = copy.deepcopy(value)
 
 
+def _replace(temporary: Path, path: Path, text: str) -> None:
+    try:
+        # Keep the host user's ownership and mode: the container usually runs as root.
+        st = path.stat()
+        os.chmod(temporary, stat.S_IMODE(st.st_mode))
+        os.chown(temporary, st.st_uid, st.st_gid)
+    except FileNotFoundError:
+        pass
+    except PermissionError:
+        pass  # not root: the file keeps our own owner
+    try:
+        os.replace(temporary, path)
+    except OSError as error:
+        if error.errno != errno.EBUSY:
+            raise
+        # ponytail: a single-file Docker bind mount cannot be renamed over; write in place
+        # (not atomic). Mount the /config directory instead for atomic saves.
+        with path.open("w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+
+
 class ConfigStore:
     def __init__(self, path: Path):
         self.path = path.resolve()
@@ -185,7 +210,7 @@ class ConfigStore:
                     os.fsync(handle.fileno())
                 if self._revision(self._bytes()) != expected_revision:
                     raise ConfigConflict("Configuration changed; reload before saving")
-                os.replace(temporary, self.path)
+                _replace(temporary, self.path, text)
                 return self._document(text.encode("utf-8"))
         except Timeout as error:
             raise ConfigConflict("Configuration is being edited; retry shortly") from error
