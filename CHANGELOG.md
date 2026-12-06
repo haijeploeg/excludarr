@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v2.7.1 (2026-12-06)
+
+### Bug Fixes
+
+- **deps**: Update filelock requirement from <4,>=3.16 to >=3.16,<5
+  ([`8ca899e`](https://github.com/haijeploeg/excludarr/commit/8ca899eb05ddaac7394e21eeb6d2a0c5d77873d0))
+
+
 ## v2.7.0 (2026-12-06)
 
 ### Features
