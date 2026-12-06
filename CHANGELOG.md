@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v2.7.0 (2026-12-06)
+
+### Features
+
+- Keep watch history after Plex removes or re-adds an item
+  ([`9a485a5`](https://github.com/haijeploeg/excludarr/commit/9a485a57cc79999741f654e17c5c7d17dbf7002a))
+
+### Testing
+
+- Describe the never-in-Plex case as intended
+  ([`83d7e3e`](https://github.com/haijeploeg/excludarr/commit/83d7e3e67574adc6dc18a7a1f630b172e8cbd00b))
+
+
 ## v2.6.0 (2026-12-06)
 
 ### Bug Fixes
