@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v2.9.0 (2026-12-06)
+
+### Features
+
+- **cli**: Sort matches by release year
+  ([`4fda708`](https://github.com/haijeploeg/excludarr/commit/4fda7085942f0de80c991d844330aed539846d3d))
+
+- **web**: Sort library titles
+  ([`8d6c091`](https://github.com/haijeploeg/excludarr/commit/8d6c091948d89504df17a88e39d6283e33f77546))
+
+
 ## v2.8.0 (2026-12-06)
 
 ### Bug Fixes
