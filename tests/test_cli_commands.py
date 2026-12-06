@@ -345,8 +345,9 @@ def test_config_error_exit_code_1_without_traceback(env, tmp_path):
 
 
 def test_sort_by_size(env, monkeypatch):
-    # Input order (Bravo, Alpha, Charlie) differs from size order and from date order.
+    # Input order (Bravo, Alpha, Charlie) differs from size, date and year order.
     movies = [movie(1, "Bravo", 2, 3), movie(2, "Alpha", 1, 2), movie(3, "Charlie", 5, 1)]
+    movies[1].year, movies[2].year = 1999, 2010  # Bravo has no year: last
     monkeypatch.setattr("excludarr.engine.build_radarr_items", lambda r: list(movies))
 
     def order(sort):
@@ -356,6 +357,7 @@ def test_sort_by_size(env, monkeypatch):
     assert order("size") == ["Charlie", "Bravo", "Alpha"]
     assert order("title") == ["Alpha", "Bravo", "Charlie"]
     assert order("date") == ["Charlie", "Alpha", "Bravo"]
+    assert order("year") == ["Alpha", "Charlie", "Bravo"]
     now = datetime.now(UTC)
     for m in movies:
         env["repo"].queue_add("r", m.key, m.title, m.size_bytes, now)

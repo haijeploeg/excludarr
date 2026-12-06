@@ -34,6 +34,8 @@ def sort_matches(matches: list[Match], by: str | None) -> list[Match]:
         return sorted(matches, key=lambda m: -m.item.size_bytes)
     if by == "date":
         return sorted(matches, key=lambda m: (m.item.added is None, m.item.added))
+    if by == "year":
+        return sorted(matches, key=lambda m: (m.item.year is None, m.item.year))
     return list(matches)
 
 

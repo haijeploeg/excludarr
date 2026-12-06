@@ -278,8 +278,8 @@ leads to an action.
 
 ```text
 excludarr [--config PATH] [--debug] [--version] COMMAND
-  run [--progress] [--details] [--refresh] [--type movies|series] [--rule NAME] [--interactive] [-y] [--sort title|size|date]
-  preview [--progress] [--details] [--refresh] [--type movies|series] [--rule NAME] [--sort title|size|date]
+  run [--progress] [--details] [--refresh] [--type movies|series] [--rule NAME] [--interactive] [-y] [--sort title|size|date|year]
+  preview [--progress] [--details] [--refresh] [--type movies|series] [--rule NAME] [--sort title|size|date|year]
   queue [--sort title|size|date]
   rescue ITEM_KEY --rule NAME [--forever | --once]
   history [--limit N]
