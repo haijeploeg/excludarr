@@ -45,6 +45,8 @@ def match_row(match: Match) -> dict:
         "key": item.key,
         "title": item.title,
         "media": item.kind,
+        "year": item.year,
+        "added": item.added.isoformat() if item.added else None,
         "ids": {"tmdb": item.tmdb_id, "imdb": item.imdb_id, "tvdb": item.tvdb_id},
         "size_bytes": item.size_bytes,
         "rule": match.rule.name,

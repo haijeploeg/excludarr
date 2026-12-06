@@ -500,6 +500,8 @@ def test_structured_output_and_confirmed_decline(env, format, parse):
     doc = parse(preview.stdout)
     assert doc == parse(expanded.stdout)
     assert doc["rules"][0]["matches"][0]["evidence"][0]["condition"] == "monitored"
+    match = doc["rules"][0]["matches"][0]
+    assert match["year"] is None and match["added"].startswith("2020-01-01")
     result = env["invoke"]("run", "-o", format, input="n\n")
     assert result.exit_code == 0
     assert "Execute" in result.stderr and "Execute" not in result.stdout
