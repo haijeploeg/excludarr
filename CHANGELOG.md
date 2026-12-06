@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v2.6.0 (2026-12-06)
+
+### Bug Fixes
+
+- **conditions**: Fully_watched_by waits for unaired episodes
+  ([`6b7322f`](https://github.com/haijeploeg/excludarr/commit/6b7322f10813fd07b13056a8aa68a87d9201e946))
+
+### Features
+
+- Add fully_watched_by condition
+  ([`41caab1`](https://github.com/haijeploeg/excludarr/commit/41caab1c15b9381a185c7a0c5e9710c5360226af))
+
+
 ## v2.5.1 (2026-12-06)
 
 ### Bug Fixes
