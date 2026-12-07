@@ -2,6 +2,36 @@
 
 <!-- version list -->
 
+## v2.11.0 (2026-12-07)
+
+### Bug Fixes
+
+- Clearer in_list errors, fitting source choices and robust collections
+  ([`a1ad656`](https://github.com/haijeploeg/excludarr/commit/a1ad6563c81585142d4d140053e10eaeb9935bf9))
+
+- **conditions**: Keep in_list unknown for entries without a comparable id
+  ([`3035ade`](https://github.com/haijeploeg/excludarr/commit/3035adedb9229cdcf99a74ecd889bcbc9a2ead2c))
+
+### Documentation
+
+- Add in_list design and implementation plan
+  ([`229006a`](https://github.com/haijeploeg/excludarr/commit/229006a300542dc996a02677f2e45a39b1eb7ef3))
+
+- Document in_list and TMDB collection sources
+  ([`7295b51`](https://github.com/haijeploeg/excludarr/commit/7295b51e53047c2ab3d5a8f9699f43d1f82454da))
+
+### Features
+
+- **conditions**: Add in_list condition for list sources
+  ([`e13dc87`](https://github.com/haijeploeg/excludarr/commit/e13dc8796f632fb31c551abe315f653cfafdc1d0))
+
+- **lists**: Add TMDB collection sources and allow sources without feeds
+  ([`a390fe7`](https://github.com/haijeploeg/excludarr/commit/a390fe7b2ec33da415193ed930a4a0b12f8aed18))
+
+- **web**: Pick list sources in rules and add TMDB collections
+  ([`26a993e`](https://github.com/haijeploeg/excludarr/commit/26a993e17da86467c4d5e1f8a20c1d3975260403))
+
+
 ## v2.10.0 (2026-12-07)
 
 ### Bug Fixes
