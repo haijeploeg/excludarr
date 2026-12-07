@@ -2,6 +2,36 @@
 
 <!-- version list -->
 
+## v2.10.0 (2026-12-07)
+
+### Bug Fixes
+
+- **notifications**: Keep tokens out of logs and redact delivered bodies
+  ([`4dcc997`](https://github.com/haijeploeg/excludarr/commit/4dcc9975130f255eb49880783aebcb45df1d5f42))
+
+### Documentation
+
+- Add notifications design and implementation plan
+  ([`2fc7fcc`](https://github.com/haijeploeg/excludarr/commit/2fc7fcc7e64f3bd6a3fdde11cb2586da3ddef3e1))
+
+### Features
+
+- **notifications**: Add notification channel config
+  ([`76cf7f3`](https://github.com/haijeploeg/excludarr/commit/76cf7f3b244e3fcfa4f711ca298dc9f0548347f6))
+
+- **notifications**: Add test command and endpoint
+  ([`048ccd8`](https://github.com/haijeploeg/excludarr/commit/048ccd808364c3cbd4188787a20778788a72687c))
+
+- **notifications**: Build and deliver run summaries
+  ([`1c0646f`](https://github.com/haijeploeg/excludarr/commit/1c0646fa5d5711b3c120a0845ac2333fe5c84ecc))
+
+- **notifications**: Notify on runs, rescues and list failures
+  ([`9bc9733`](https://github.com/haijeploeg/excludarr/commit/9bc97336ba3649f5f925b1aa3cf8d8aa241bf7fd))
+
+- **web**: Configure notifications in settings
+  ([`290d1e2`](https://github.com/haijeploeg/excludarr/commit/290d1e2325d90152498c4beac0a1f12be5492bb7))
+
+
 ## v2.9.0 (2026-12-06)
 
 ### Features
