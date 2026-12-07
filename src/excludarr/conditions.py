@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from excludarr.facts import Context
     from excludarr.items import MediaItem
 
-from excludarr.lists.items import ListItem
+from excludarr.lists.items import ID_FIELDS, ListItem
 
 log = logging.getLogger(__name__)
 
@@ -90,6 +90,7 @@ class UnknownReason(StrEnum):
     SEERR_UNAVAILABLE = "Seerr request data unavailable"
     WATCH_UNAVAILABLE = "Watch history unavailable"
     STILL_AIRING = "Unaired episodes remain"
+    LIST_UNAVAILABLE = "List data unavailable"
     OTHER = "Other unavailable data"
 
 
@@ -288,6 +289,39 @@ def _fully_watched(p, item: MediaItem, ctx: Context) -> Observation | UnknownRea
     if w.fully_watched is None:
         return UnknownReason.STILL_AIRING
     return Observation(w.fully_watched == p, {"fully_watched": w.fully_watched})
+
+
+def _sources(v: Any) -> tuple[str, ...]:
+    names = [v] if isinstance(v, str) else v
+    if (
+        not isinstance(names, list)
+        or not names
+        or not all(isinstance(n, str) and n.strip() for n in names)
+    ):
+        raise ValueError(f"expected a list source name or a list of names, got {v!r}")
+    return tuple(dict.fromkeys(n.strip() for n in names))
+
+
+def _in_list(p, item: MediaItem, ctx: Context) -> Observation | UnknownReason:
+    kind = "movie" if item.kind == "movie" else "series"  # seasons/episodes carry series ids
+    mine = {f: getattr(item, f) for f in ID_FIELDS if getattr(item, f)}
+    failed = unknown = False
+    for name in p:
+        ids = ctx.list_ids(name)
+        if ids is None:
+            failed = True
+            continue
+        entries = ids[kind]
+        shared = [f for f in mine if entries[f]]
+        if any(mine[f] in entries[f] for f in shared):
+            return Observation(True, {"list": name})
+        # Entries exist but none can be compared with this item: not knowing is not "absent".
+        unknown = unknown or (any(entries.values()) and not shared)
+    if failed:
+        return UnknownReason.LIST_UNAVAILABLE
+    if unknown:
+        return UnknownReason.OTHER
+    return Observation(False, {"lists": list(p)})
 
 
 def _fully_watched_by(p, item: MediaItem, ctx: Context) -> Observation | UnknownReason | None:
@@ -552,6 +586,7 @@ LEAVES: dict[str, LeafSpec] = {
         lambda v: "is fully watched" if v else "is not fully watched",
         TAUTULLI,
     ),
+    "in_list": LeafSpec(_sources, _in_list, lambda v: "is on list " + " or ".join(_sources(v))),
     "fully_watched_by": LeafSpec(
         _user,
         _fully_watched_by,

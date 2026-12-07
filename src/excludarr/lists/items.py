@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
+ID_FIELDS = ("tmdb_id", "imdb_id", "tvdb_id")
+
 
 @dataclass
 class ListItem:

@@ -216,6 +216,17 @@ class Config(BaseModel):
                 raise ConfigError(
                     f"rule {r.name!r}: streaming uses my_providers but profile.providers is empty"
                 )
+            for leaf in (x for c in [r.when, *r.unless] for x in leaves(c)):
+                if leaf.name != "in_list":
+                    continue
+                for name in leaf.params:
+                    try:
+                        if self.list_proxy is None:
+                            raise ValueError("unknown list source: " + name)
+                        kind = "movie" if r.target == "radarr" else "series"
+                        self.list_proxy.check_source(name, kind)
+                    except ValueError as error:
+                        raise ConfigError(f"rule {r.name!r}: {error}") from error
             needed = set().union(*(required_integrations(c) for c in [r.when, *r.unless]))
             missing = sorted(n for n in needed if getattr(self.integrations, n) is None)
             if missing:
