@@ -19,7 +19,7 @@ from ruamel.yaml.error import YAMLError
 
 from excludarr.config import Config, ConfigError, _subst, _UniqueLoader
 
-SECRET_KEYS = frozenset({"api_key", "token", "tmdb_token", "client_id"})
+SECRET_KEYS = frozenset({"api_key", "token", "tmdb_token", "client_id", "apprise_url"})
 
 
 class ConfigConflict(ConfigError):
