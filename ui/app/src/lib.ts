@@ -132,3 +132,33 @@ export function itemNoun(rule: Json) {
   if (rule.target !== "sonarr") return "movie";
   return rule.level || "season";
 }
+
+/** Notification events in config order, with their UI labels (config.EVENTS). */
+export const NOTIFY_EVENTS: [string, string][] = [
+  ["leaving_soon", "Leaving soon"],
+  ["action_done", "Action done"],
+  ["action_failed", "Action failed"],
+  ["left_queue", "Left the queue"],
+  ["run_failed", "Run failed"],
+  ["list_failed", "List refresh failed"],
+];
+
+const WIKI = "https://github.com/caronc/apprise/wiki";
+export const NOTIFY_SERVICES: Record<string, { label: string; example: string; docs: string }> = {
+  discord: { label: "Discord", example: "discord://webhook_id/webhook_token", docs: `${WIKI}/Notify_discord` },
+  telegram: { label: "Telegram", example: "tgram://bot_token/chat_id", docs: `${WIKI}/Notify_telegram` },
+  ntfy: { label: "ntfy", example: "ntfy://ntfy.sh/topic", docs: `${WIKI}/Notify_ntfy` },
+  pushover: { label: "Pushover", example: "pover://user_key@app_token", docs: `${WIKI}/Notify_pushover` },
+  email: { label: "Email", example: "mailtos://user:password@smtp.example.com", docs: `${WIKI}/Notify_email` },
+  slack: { label: "Slack", example: "slack://TokenA/TokenB/TokenC/#channel", docs: `${WIKI}/Notify_slack` },
+  gotify: { label: "Gotify", example: "gotifys://gotify.example.com/token", docs: `${WIKI}/Notify_gotify` },
+  other: { label: "Other", example: "schema://…", docs: `${WIKI}#notification-services` },
+};
+
+/** A config id for a new channel: lowercase slug, unique among taken. */
+export function channelId(name: string, taken: string[]): string {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "channel";
+  let id = base;
+  for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+  return id;
+}
