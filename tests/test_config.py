@@ -257,3 +257,31 @@ def test_rule_name_reserved_for_global_exceptions(minimal_cfg):
     ]
     with pytest.raises(ValidationError):
         Config.model_validate(minimal_cfg)
+
+
+def test_notification_channels_validate(minimal_cfg):
+    channel = {"apprise_url": "json://localhost/hook", "events": ["leaving_soon", "run_failed"]}
+    cfg = Config.model_validate({**minimal_cfg, "notifications": {"discord": channel}})
+    ch = cfg.notifications["discord"]
+    assert (ch.service, ch.enabled, ch.name) == ("other", True, None)
+    assert ch.events == ["leaving_soon", "run_failed"]
+    bad_channels = (
+        {"apprise_url": "nope://x"},
+        {"apprise_url": "json://localhost", "events": ["deleted"]},
+        {"apprise_url": ""},
+    )
+    for bad in bad_channels:
+        with pytest.raises((ValueError, ConfigError)):
+            Config.model_validate({**minimal_cfg, "notifications": {"d": bad}})
+    with pytest.raises((ValueError, ConfigError)):
+        Config.model_validate(
+            {**minimal_cfg, "notifications": {"Bad Id": {"apprise_url": "json://localhost"}}}
+        )
+
+
+def test_safe_error_redacts_apprise_url(minimal_cfg):
+    from excludarr.diagnostics import safe_error
+
+    channel = {"apprise_url": "json://secret-host/tok"}
+    cfg = Config.model_validate({**minimal_cfg, "notifications": {"d": channel}})
+    assert "secret-host" not in safe_error(cfg, "failed json://secret-host/tok")

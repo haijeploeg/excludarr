@@ -22,6 +22,7 @@ dependencies = [
     "ruamel.yaml>=0.18,<0.19",
     "fastapi>=0.115,<1",
     "uvicorn>=0.30,<1",
+    "apprise>=2.4,<3",
 ]
 
 [project.optional-dependencies]

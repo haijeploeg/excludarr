@@ -177,3 +177,17 @@ def test_save_keeps_mode_and_writes_in_place_on_bind_mounted_file(tmp_path, monk
     store.update({"integrations": {"radarr": {"url": "http://radarr:2"}}}, doc.revision)
     assert load_config(path)[0].integrations.radarr.url == "http://radarr:2"
     assert [p.name for p in tmp_path.iterdir() if p.suffix == ".tmp"] == []
+
+
+def test_apprise_url_is_write_only_and_kept_per_channel(tmp_path):
+    store = ConfigStore(tmp_path / "excludarr.yml")
+    channels = {"a": {"apprise_url": "json://host-a/x"}, "b": {"apprise_url": "json://host-b/y"}}
+    doc = store.update({**setup_document(), "notifications": channels}, "absent")
+    assert "host-a" not in str(doc.data)
+    assert doc.secrets["notifications.a.apprise_url"]["configured"]
+    patch = {"notifications": {"a": {"name": "Renamed", "events": ["run_failed"]}, "b": None}}
+    store.update(patch, doc.revision)
+    cfg = load_config(tmp_path / "excludarr.yml")[0]
+    assert cfg.notifications["a"].apprise_url == "json://host-a/x"
+    assert cfg.notifications["a"].name == "Renamed"
+    assert "b" not in cfg.notifications

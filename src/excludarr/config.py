@@ -141,6 +141,44 @@ class Rule(BaseModel):
         return self
 
 
+# Notification events a channel can subscribe to: key -> label shown in the web UI.
+EVENTS = {
+    "leaving_soon": "Leaving soon",
+    "action_done": "Action done",
+    "action_failed": "Action failed",
+    "left_queue": "Left the queue",
+    "run_failed": "Run failed",
+    "list_failed": "List refresh failed",
+}
+
+
+class NotificationChannel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    service: str = "other"  # web UI hint only; Apprise reads the URL scheme
+    apprise_url: str
+    events: list[str] = []
+    enabled: bool = True
+
+    @field_validator("apprise_url")
+    @classmethod
+    def _apprise_url(cls, v: str) -> str:
+        import apprise  # lazy: keeps CLI start-up fast
+
+        if not v.strip() or not apprise.Apprise().add(v):
+            raise ValueError("apprise_url is not a valid Apprise URL")
+        return v
+
+    @field_validator("events")
+    @classmethod
+    def _events(cls, v: list[str]) -> list[str]:
+        for e in v:
+            if e not in EVENTS:
+                raise ValueError(f"unknown notification event {e!r}")
+        return v
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -150,9 +188,13 @@ class Config(BaseModel):
     rules: list[Rule] = []
     database: str | None = None
     list_proxy: ListProxyConfig | None = None
+    notifications: dict[str, NotificationChannel] = {}
 
     @model_validator(mode="after")
     def _check(self):
+        for channel_id in self.notifications:
+            if not re.fullmatch(r"[a-z0-9-]+", channel_id):
+                raise ConfigError(f"invalid notification id {channel_id!r}")
         names = [r.name for r in self.rules]
         for n in set(names):
             if names.count(n) > 1:
