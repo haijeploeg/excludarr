@@ -51,8 +51,8 @@ def callback(
     state["config"] = config
     state["debug"] = debug
     logging.basicConfig(level=logging.DEBUG if debug else logging.WARNING)
-    # httpx logs request URLs, and Tautulli's apikey is a query parameter.
-    for name in ("httpx", "httpcore"):
+    # httpx and urllib3 (Apprise) log request URLs; Tautulli keys and webhook tokens are in them.
+    for name in ("httpx", "httpcore", "urllib3"):
         logging.getLogger(name).setLevel(logging.WARNING)
 
 

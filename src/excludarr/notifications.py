@@ -108,11 +108,12 @@ def _send(url: str, title: str, body: str) -> None:
 
 def deliver(config: Config, event: str, message: Message) -> None:
     """Send to every enabled channel subscribed to event; a failing channel is only logged."""
+    title, body = message
     for channel_id, channel in config.notifications.items():
         if not channel.enabled or event not in channel.events:
             continue
         try:
-            _send(channel.apprise_url, *message)
+            _send(channel.apprise_url, title, safe_error(config, body))
         except Exception as error:  # noqa: BLE001 - a notification never breaks the caller
             log.warning("Notification %s failed: %s", channel_id, safe_error(config, error))
 

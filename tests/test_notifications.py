@@ -168,3 +168,15 @@ def test_send_test_raises_config_error(monkeypatch):
     channel = NotificationChannel(apprise_url="json://localhost/x")
     with pytest.raises(ConfigError, match="Notification failed; check the Apprise URL"):
         notifications.send_test(channel)
+
+
+def test_invalid_apprise_url_never_logs_the_token(minimal_cfg, caplog):
+    with caplog.at_level(logging.DEBUG), pytest.raises((ValueError, ConfigError)):
+        config(minimal_cfg, {"d": {"apprise_url": "discrod://1234567/SECRETTOKENxyz"}})
+    assert "SECRETTOKENxyz" not in caplog.text
+
+
+def test_delivered_bodies_are_redacted(minimal_cfg, sent):
+    cfg = config(minimal_cfg)
+    notifications.deliver(cfg, "action_failed", ("t", "Movie 1: 401 from http://radarr:7878"))
+    assert "radarr:7878" not in sent[0][2]

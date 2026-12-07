@@ -490,6 +490,7 @@ def test_debug_silences_httpx_request_logging(env):
     env["invoke"]("--debug", "queue")
     assert logging.getLogger("httpx").level == logging.WARNING
     assert logging.getLogger("httpcore").level == logging.WARNING
+    assert logging.getLogger("urllib3").level == logging.WARNING
 
 
 @pytest.mark.parametrize("format,parse", [("json", json.loads), ("yaml", yaml.safe_load)])
