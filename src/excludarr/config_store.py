@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from ruamel.yaml import YAML
 from ruamel.yaml.error import YAMLError
 
-from excludarr.config import Config, ConfigError, _subst, _UniqueLoader
+from excludarr.config import Config, ConfigError, PublicConfigError, _subst, _UniqueLoader
 
 SECRET_KEYS = frozenset({"api_key", "token", "tmdb_token", "client_id", "apprise_url"})
 
@@ -50,6 +50,9 @@ def _validate(text):
         raw = yaml.load(text, Loader=_UniqueLoader) or {}
         return Config.model_validate(_subst(raw))
     except ValidationError as error:
+        for entry in error.errors(include_input=False):
+            if isinstance(entry.get("ctx", {}).get("error"), PublicConfigError):
+                raise ConfigError(str(entry["ctx"]["error"])) from error
         fields = [
             ".".join(map(str, entry["loc"])) or "configuration"
             for entry in error.errors(include_input=False)

@@ -130,3 +130,22 @@ def test_tmdb_collection(respx_mock):
         ("movie", 2, "Undated", None),
     ]
     assert route.calls[0].request.headers["Authorization"] == "Bearer t"
+
+
+def test_tmdb_collection_accepts_name_and_skips_non_movies(respx_mock):
+    respx_mock.get("https://api.themoviedb.org/3/collection/1").respond(
+        json={
+            "parts": [
+                {
+                    "id": 11,
+                    "name": "Star Wars",
+                    "release_date": "1977-05-25",
+                    "media_type": "movie",
+                },
+                {"id": 99, "title": "A Special", "release_date": "1978-11-17", "media_type": "tv"},
+            ]
+        }
+    )
+    source = SourceConfig.model_validate({"type": "tmdb", "mode": "collection", "list_id": 1})
+    items = fetch_source(source, tmdb_token="t")
+    assert [(i.tmdb_id, i.title, i.year) for i in items] == [(11, "Star Wars", 1977)]

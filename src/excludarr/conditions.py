@@ -91,6 +91,7 @@ class UnknownReason(StrEnum):
     WATCH_UNAVAILABLE = "Watch history unavailable"
     STILL_AIRING = "Unaired episodes remain"
     LIST_UNAVAILABLE = "List data unavailable"
+    LIST_NO_COMMON_ID = "No TMDB, IMDb or TVDB id in common with the list"
     OTHER = "Other unavailable data"
 
 
@@ -319,7 +320,7 @@ def _in_list(p, item: MediaItem, ctx: Context) -> Observation | UnknownReason:
     if failed:
         return UnknownReason.LIST_UNAVAILABLE
     if unknown:
-        return UnknownReason.OTHER
+        return UnknownReason.LIST_NO_COMMON_ID
     return Observation(False, {"lists": list(p)})
 
 

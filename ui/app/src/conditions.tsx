@@ -419,7 +419,13 @@ function LeafControls({ name, v, set, sources = [] }: { name: string; v: any; se
           <span>is on list</span>
           {[...new Set([...sources, ...chosen])].map((s) => (
             <label className="check" key={s}>
-              <input type="checkbox" checked={chosen.includes(s)} onChange={(e) => toggle(s, e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={chosen.includes(s)}
+                disabled={chosen.length === 1 && chosen[0] === s}
+                title={chosen.length === 1 && chosen[0] === s ? "Pick another list first, or remove the condition" : undefined}
+                onChange={(e) => toggle(s, e.target.checked)}
+              />
               {s}
             </label>
           ))}

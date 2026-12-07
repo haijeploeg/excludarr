@@ -191,3 +191,13 @@ def test_apprise_url_is_write_only_and_kept_per_channel(tmp_path):
     assert cfg.notifications["a"].apprise_url == "json://host-a/x"
     assert cfg.notifications["a"].name == "Renamed"
     assert "b" not in cfg.notifications
+
+
+def test_list_source_errors_name_the_rule_and_source(tmp_path):
+    store = ConfigStore(tmp_path / "excludarr.yml")
+    doc = store.update(
+        {**setup_document(), "list_proxy": {"sources": {"mcu": {"type": "stevenlu"}}}}, "absent"
+    )
+    rule = {"name": "keep", "target": "radarr", "action": "delete", "when": {"in_list": "gone"}}
+    with pytest.raises(ConfigError, match="rule 'keep': unknown list source: gone"):
+        store.update({"rules": [rule]}, doc.revision)

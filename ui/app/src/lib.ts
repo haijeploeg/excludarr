@@ -162,3 +162,14 @@ export function channelId(name: string, taken: string[]): string {
   for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
   return id;
 }
+
+/** List source names a rule for target can use; mirrors ListProxyConfig.check_source. */
+export function sourcesFor(target: string, sources: Record<string, any> = {}): string[] {
+  return Object.entries(sources)
+    .filter(([, s]) =>
+      target === "sonarr"
+        ? !(s.type === "stevenlu" || s.mode === "collection" || s.media_type === "movie")
+        : s.media_type !== "series",
+    )
+    .map(([name]) => name);
+}
