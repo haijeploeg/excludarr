@@ -32,6 +32,15 @@ rules:
         - streaming: my_providers
     unless: [{tag: dev-protected}]
 
+  # Movies on the fixture list stay; the rest that is old enough is a candidate.
+  - name: not-on-fixture-list
+    target: radarr
+    preview: true
+    action: tag
+    tag: dev-not-listed
+    when: {year: {max: 1999}}
+    unless: [{in_list: fixture}]
+
   # Compare with streaming-movies; this rule requires at least HD.
   - name: streaming-movies-hd
     target: radarr

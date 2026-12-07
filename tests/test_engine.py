@@ -636,3 +636,20 @@ def test_notification_bug_does_not_break_run(env, monkeypatch):
     ctx = env["make"]([rule()], movies=[movie(1)], config={"notifications": CHANNEL})
     reports = execute_rules(ctx, dry_run=False)
     assert env["executed"] == [("r", "radarr:movie:1")] and len(reports) == 1
+
+
+def test_in_list_unknown_blocks_unless_rule(env, monkeypatch):
+    from excludarr.clients.http import IntegrationError
+
+    def broken(source, *, tmdb_token):
+        raise IntegrationError("tmdb", "down")
+
+    monkeypatch.setattr("excludarr.clients.list_sources.fetch_source", broken)
+    source = {"type": "tmdb", "mode": "collection", "list_id": 1, "token": "t"}
+    ctx = env["make"](
+        [rule(unless=[{"in_list": "marvel"}])],
+        movies=[movie(1), movie(2)],
+        config={"list_proxy": {"sources": {"marvel": source}}},
+    )
+    [report] = engine.run(ctx, dry_run=False)
+    assert env["executed"] == [] and report.matches == []
