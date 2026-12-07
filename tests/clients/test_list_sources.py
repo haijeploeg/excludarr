@@ -112,3 +112,21 @@ def test_later_page_failure_and_repeated_page(respx_mock):
     ] * 2
     with pytest.raises(IntegrationError):
         fetch_source(SourceConfig(type="tmdb", mode="list", list_id=42), tmdb_token="secret")
+
+
+def test_tmdb_collection(respx_mock):
+    route = respx_mock.get("https://api.themoviedb.org/3/collection/86311").respond(
+        json={
+            "parts": [
+                {"id": 1726, "title": "Iron Man", "release_date": "2008-04-30"},
+                {"id": 2, "title": "Undated", "release_date": ""},
+            ]
+        }
+    )
+    source = SourceConfig.model_validate({"type": "tmdb", "mode": "collection", "list_id": 86311})
+    items = fetch_source(source, tmdb_token="t")
+    assert [(i.kind, i.tmdb_id, i.title, i.year) for i in items] == [
+        ("movie", 1726, "Iron Man", 2008),
+        ("movie", 2, "Undated", None),
+    ]
+    assert route.calls[0].request.headers["Authorization"] == "Bearer t"

@@ -17,7 +17,7 @@ class SourceConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["trakt", "stevenlu", "plex_watchlist", "tmdb"]
-    mode: Literal["popular", "trending", "list", "watchlist"] | None = None
+    mode: Literal["popular", "trending", "list", "watchlist", "collection"] | None = None
     media_type: Literal["movie", "series"] | None = None
     limit: Annotated[int, Field(strict=True, ge=1, le=1000)] = 100
     time_window: Literal["day", "week"] = "week"
@@ -45,6 +45,12 @@ class SourceConfig(BaseModel):
                     raise ValueError("chart requires media_type")
                 if self.type == "tmdb" and self.mode == "trending":
                     allowed.add("time_window")
+            elif self.mode == "collection":
+                allowed.add("list_id")
+                if self.type != "tmdb":
+                    raise ValueError("collection mode is only available for TMDB")
+                if isinstance(self.list_id, bool) or not isinstance(self.list_id, int):
+                    raise ValueError("TMDB collection list_id must be a positive integer")
             elif self.mode == "list":
                 allowed.add("list_id")
                 if not self.list_id or isinstance(self.list_id, bool):
@@ -106,26 +112,27 @@ class ProxyList(BaseModel):
 
 class ListProxyConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    api_key: Secret
+    api_key: Secret | None = None  # only needed to serve outgoing lists
     tmdb_token: Secret | None = None
     sources: dict[Slug, SourceConfig]
-    lists: dict[Slug, ProxyList]
+    lists: dict[Slug, ProxyList] = {}
+
+    def check_source(self, name: str, kind: str) -> None:
+        """Raise ValueError unless source `name` exists and can yield `kind` titles."""
+        if name not in self.sources:
+            raise ValueError("unknown list source: " + name)
+        source = self.sources[name]
+        movie_only = source.type == "stevenlu" or source.mode == "collection"
+        if movie_only and kind != "movie" or source.media_type and source.media_type != kind:
+            raise ValueError("source media type does not match list target")
+        if source.type == "tmdb" and not (source.token or self.tmdb_token):
+            raise ValueError("TMDB source requires token or list_proxy.tmdb_token")
 
     @model_validator(mode="after")
     def _references(self):
+        if self.lists and self.api_key is None:
+            raise ValueError("list_proxy.api_key is required to serve outgoing lists")
         for rule in self.lists.values():
             for name in rule.sources:
-                if name not in self.sources:
-                    raise ValueError("unknown list source: " + name)
-                source = self.sources[name]
-                kind = "movie" if rule.target == "radarr" else "series"
-                if (
-                    source.type == "stevenlu"
-                    and kind != "movie"
-                    or source.media_type
-                    and source.media_type != kind
-                ):
-                    raise ValueError("source media type does not match list target")
-                if source.type == "tmdb" and not (source.token or self.tmdb_token):
-                    raise ValueError("TMDB source requires token or list_proxy.tmdb_token")
+                self.check_source(name, "movie" if rule.target == "radarr" else "series")
         return self

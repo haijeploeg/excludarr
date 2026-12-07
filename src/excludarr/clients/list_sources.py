@@ -85,6 +85,21 @@ def _trakt_item(raw, mode, media):
     )
 
 
+def _tmdb_collection(collection_id: int, headers: dict) -> list[ListItem]:
+    """A TMDB collection is one unpaginated response; its parts are movies."""
+    http = HttpClient("tmdb", "https://api.themoviedb.org", headers)
+    try:
+        data = http.get(f"/3/collection/{collection_id}")
+    finally:
+        http._client.close()
+    result = []
+    for raw in _array(data["parts"]):
+        date = raw.get("release_date") or ""
+        year = int(date[:4]) if date[:4].isdigit() else None
+        result.append(_item(raw["title"], "movie", year=year, tmdb=raw["id"]))
+    return result
+
+
 @defensive
 def fetch_source(source: SourceConfig, *, tmdb_token: str | None) -> list[ListItem]:
     typ = source.type
@@ -114,6 +129,8 @@ def fetch_source(source: SourceConfig, *, tmdb_token: str | None) -> list[ListIt
             raise IntegrationError("tmdb", "read token required")
         base = "https://api.themoviedb.org"
         headers["Authorization"] = "Bearer " + token
+        if source.mode == "collection":
+            return _tmdb_collection(source.list_id, headers)
         media = "movie" if source.media_type == "movie" else "tv"
         path = (
             f"/4/list/{source.list_id}"

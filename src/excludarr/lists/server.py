@@ -14,8 +14,8 @@ from excludarr.storage.repo import Repo
 
 
 def make_server(config: Config, repo: Repo, host: str, port: int) -> HTTPServer:
-    if config.list_proxy is None:
-        raise ConfigError("list_proxy is not configured")
+    if config.list_proxy is None or config.list_proxy.api_key is None:
+        raise ConfigError("no outgoing lists are configured")
     # The running server deliberately uses fixed configuration; edits require restart.
     config = config.model_copy(deep=True)
     proxy = config.list_proxy

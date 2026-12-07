@@ -403,3 +403,18 @@ def test_notification_test_endpoint_uses_stored_url(tmp_path, sent):
         )
         assert response.status_code == 422 and "secret-draft" not in response.text
         assert response.json()["detail"] == "Notification failed; check the Apprise URL"
+
+
+def test_sources_only_list_proxy_has_no_feed_key(tmp_path):
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    app.state.store.update(
+        {
+            "integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}},
+            "list_proxy": {"sources": {"s": {"type": "stevenlu"}}},
+        },
+        "absent",
+    )
+    with TestClient(app) as client:
+        bootstrap(client, app)
+        assert client.get("/api/feed-key").status_code == 404
+        assert client.get("/lists/movies?apikey=None").status_code == 401

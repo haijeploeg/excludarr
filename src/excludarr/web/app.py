@@ -440,7 +440,7 @@ def create_app(
     def feed_key():
         # The feed key only authorizes list feeds; it is the one secret the UI may reveal.
         config, _ = store.load_runtime()
-        if not config.list_proxy:
+        if not config.list_proxy or not config.list_proxy.api_key:
             raise HTTPException(404, "No list API key configured")
         source = store.read().secrets.get("list_proxy.api_key", {}).get("source", "file")
         return {"api_key": config.list_proxy.api_key.get_secret_value(), "source": source}
@@ -468,6 +468,7 @@ def create_app(
             proxy = config.list_proxy
             if (
                 not proxy
+                or not proxy.api_key
                 or len(keys) != 1
                 or not hmac.compare_digest(
                     keys[0].encode(), proxy.api_key.get_secret_value().encode()
