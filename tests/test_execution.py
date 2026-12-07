@@ -9,11 +9,13 @@ from excludarr.locking import WorkBusy, execution_lock
 from excludarr.storage.repo import Repo
 
 
-def test_execution_guard_leaves_data_unchanged(tmp_path):
+def test_execution_guard_leaves_data_unchanged(tmp_path, sent):
+    events = ["run_failed", "list_failed"]
     config = Config.model_validate(
         {
             "database": f"sqlite:///{tmp_path}/db",
             "integrations": {"radarr": {"url": "http://r", "api_key": "key"}},
+            "notifications": {"d": {"apprise_url": "json://localhost/d", "events": events}},
         }
     )
     repo = Repo(config.database)
@@ -25,6 +27,7 @@ def test_execution_guard_leaves_data_unchanged(tmp_path):
             execute_feed(config, "movies", repo, ctx.now)
         assert execute_rules(ctx, dry_run=True) == []
     assert repo.history() == []
+    assert sent == []  # a busy lock is not a failure
 
 
 def test_clients_close_owned_transports():

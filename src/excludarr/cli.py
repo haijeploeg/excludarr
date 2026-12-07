@@ -526,7 +526,7 @@ def rescue(
     format: FormatOpt = OutputFormat.table,
 ) -> None:
     """Take an item out of the grace queue (and the Leaving Soon collection)."""
-    from excludarr import engine
+    from excludarr import engine, notifications
     from excludarr.config import ConfigError
     from excludarr.items import build_radarr_items, build_sonarr_items
 
@@ -551,6 +551,9 @@ def rescue(
         ctx.repo.queue_remove(rule, item_key)
         if forever:
             ctx.repo.exception_add(rule, item_key, row.title)
+        notifications.deliver(
+            ctx.config, "left_queue", notifications.rescued_message(rule, row.title)
+        )
         if ctx.clients.plex:
             target, kind = item_key.split(":")[:2]
             try:
