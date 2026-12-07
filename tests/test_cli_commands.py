@@ -883,3 +883,36 @@ def test_rescue_sends_left_queue(env, sent):
     assert [(t, b) for _, t, b in sent] == [
         ("Excludarr: 1 title left the queue", "**r**\n- Bravo (rescued)")
     ]
+
+
+def test_notifications_test_command(env, monkeypatch):
+    from excludarr import notifications
+
+    calls = []
+
+    def fake_send(url, title, body):
+        calls.append(url)
+        if "bad" in url:
+            raise RuntimeError("delivery failed")
+
+    monkeypatch.setattr(notifications, "_send", fake_send)
+    env["write"](
+        notifications={
+            "good": {"apprise_url": "json://localhost/good"},
+            "broken": {"name": "Broken", "apprise_url": "json://localhost/bad"},
+            "off": {"apprise_url": "json://localhost/off", "enabled": False},
+        }
+    )
+    result = env["invoke"]("notifications", "test", "-o", "json")
+    assert result.exit_code == 2
+    items = {i["id"]: i for i in json.loads(result.stdout)["items"]}
+    assert {k: (i["name"], i["delivered"]) for k, i in items.items()} == {
+        "good": ("good", True),
+        "broken": ("Broken", False),
+    }
+    assert items["broken"]["error"] == "Notification failed; check the Apprise URL"
+    assert "localhost/bad" not in result.stdout
+    assert env["invoke"]("notifications", "test", "--name", "off").exit_code == 0
+    assert calls[-1] == "json://localhost/off"
+    result = env["invoke"]("notifications", "test", "--name", "nope")
+    assert result.exit_code == 1 and "unknown notification channel" in result.stderr

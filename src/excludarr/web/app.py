@@ -213,6 +213,27 @@ def create_app(
 
         return check_connection(store, name, body)
 
+    @app.post("/api/notifications/test")
+    def test_notification(body: dict):
+        from pydantic import ValidationError
+
+        from excludarr.config import NotificationChannel, _subst
+        from excludarr.notifications import send_test
+
+        draft = dict(body)
+        channel_id = draft.pop("id", None)
+        if not draft.get("apprise_url"):
+            draft.pop("apprise_url", None)  # empty field: keep the stored URL
+        content = store._bytes()
+        raw = store._tree(content) if content is not None else {}
+        stored = (raw.get("notifications") or {}).get(channel_id) or {}
+        try:
+            channel = NotificationChannel.model_validate(_subst(dict(stored) | draft))
+        except (ValidationError, ConfigError, ValueError, TypeError, AttributeError) as error:
+            raise ConfigError("Notification failed; check the Apprise URL") from error
+        send_test(channel)
+        return {"delivered": True}
+
     @app.get("/api/providers")
     def providers(locale: str = "en_US"):
         from excludarr.clients.http import IntegrationError
