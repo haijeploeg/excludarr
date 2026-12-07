@@ -462,3 +462,56 @@ test("a stored notification channel never shows its Apprise URL", async (t) => {
   assert.equal(url.value, "");
   assert.match(document.body.textContent, /Stored\. Leave empty to keep it\./);
 });
+
+test("rule editor offers is on list with configured sources", async (t) => {
+  const data = {
+    rules: [],
+    integrations: { radarr: { url: "http://radarr" } },
+    list_proxy: { sources: { marvel: { type: "tmdb", mode: "collection", list_id: 86311 } } },
+  };
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "current", data, secrets: {} },
+    "/api/runtime": {},
+    "/api/conditions": [],
+  });
+  t.after(() => dom.window.close());
+  const patches = [];
+  dom.window.fetch = async (url, options = {}) => {
+    if (url === "/api/config" && options.method === "PATCH") {
+      const body = JSON.parse(options.body);
+      patches.push(body.patch);
+      return { ok: true, json: async () => ({ revision: "1", data: { ...data, rules: body.patch.rules }, secrets: {} }) };
+    }
+    return { ok: true, json: async () => (url === "/api/conditions" ? [] : {}) };
+  };
+  dom.window.location.hash = "#/rules";
+  await settle();
+  [...document.querySelectorAll("button")].find((b) => b.textContent === "New rule").click();
+  await settle();
+  const adds = [...document.querySelectorAll("button")].filter((b) => b.textContent.includes("Add condition"));
+  adds[adds.length - 1].click();
+  await settle();
+  [...document.querySelectorAll(".picker button")].find((b) => b.textContent.startsWith("is on list")).click();
+  await settle();
+  assert.match(document.body.textContent, /is on list marvel/);
+  document.querySelector("form").dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+  assert.deepEqual(patches[0].rules[0].unless.at(-1), { in_list: "marvel" });
+});
+
+test("lists page offers TMDB collections as a source", async (t) => {
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "current", data: { rules: [], list_proxy: { sources: {}, lists: {} } }, secrets: {} },
+    "/api/runtime": {},
+    "/api/conditions": [],
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/lists";
+  await settle();
+  [...document.querySelectorAll("button")].find((b) => b.textContent.includes("New source")).click();
+  await settle();
+  const mode = document.querySelector("#source-mode");
+  assert.ok([...mode.options].some((o) => o.value === "collection"));
+});

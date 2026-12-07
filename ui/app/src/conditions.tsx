@@ -4,6 +4,7 @@ import {
   Eye,
   FolderPlus,
   Inbox,
+  ListChecks,
   Plus,
   Tv,
   X,
@@ -22,7 +23,8 @@ type Kind =
   | "status"
   | "keep_latest"
   | "streaming"
-  | "user";
+  | "user"
+  | "sources";
 
 type LeafDef = {
   name: string;
@@ -33,13 +35,15 @@ type LeafDef = {
   sonarrOnly?: boolean;
 };
 
-export type Ctx = { target: string; integrations: Json };
+/** sources: configured list source names; absent where in_list is not allowed (feed lists). */
+export type Ctx = { target: string; integrations: Json; sources?: string[] };
 
 const GROUPS: { name: string; icon: LucideIcon; source: string }[] = [
   { name: "Library", icon: Clapperboard, source: "Radarr / Sonarr" },
   { name: "Streaming", icon: Tv, source: "JustWatch" },
   { name: "Watch history", icon: Eye, source: "Tautulli" },
   { name: "Requests", icon: Inbox, source: "Seerr" },
+  { name: "Lists", icon: ListChecks, source: "Trakt / TMDB / Plex" },
 ];
 
 const L = (
@@ -78,6 +82,7 @@ export const LEAVES: LeafDef[] = [
   L("requester_watched_more_than", "Requests", "duration", "30d", {
     needs: ["seerr", "tautulli"],
   }),
+  L("in_list", "Lists", "sources", ""),
 ];
 const BY_NAME = Object.fromEntries(LEAVES.map((l) => [l.name, l]));
 
@@ -136,6 +141,8 @@ export function phrase(name: string, v: any): string {
       return `is tagged ${words(v) || "…"}`;
     case "genre":
       return `has genre ${words(v) || "…"}`;
+    case "in_list":
+      return `is on list ${list(v).join(" or ") || "…"}`;
     case "year":
       return v?.min != null && v?.max != null
         ? `was released between ${v.min} and ${v.max}`
@@ -338,7 +345,7 @@ function Range({ value, set, label }: { value: Json; set: (v: Json) => void; lab
   );
 }
 
-function LeafControls({ name, v, set }: { name: string; v: any; set: (v: unknown) => void }) {
+function LeafControls({ name, v, set, sources = [] }: { name: string; v: any; set: (v: unknown) => void; sources?: string[] }) {
   const def = BY_NAME[name];
   switch (def?.kind) {
     case "bool": {
@@ -401,6 +408,25 @@ function LeafControls({ name, v, set }: { name: string; v: any; set: (v: unknown
           {list(v).length > 1 && <span className="hint">any of these</span>}
         </>
       );
+    case "sources": {
+      const chosen = list(v);
+      const toggle = (s: string, on: boolean) => {
+        const next = on ? [...chosen, s] : chosen.filter((x) => x !== s);
+        set(next.length === 1 ? next[0] : next);
+      };
+      return (
+        <>
+          <span>is on list</span>
+          {[...new Set([...sources, ...chosen])].map((s) => (
+            <label className="check" key={s}>
+              <input type="checkbox" checked={chosen.includes(s)} onChange={(e) => toggle(s, e.target.checked)} />
+              {s}
+            </label>
+          ))}
+          {chosen.length > 1 && <span className="hint">any of these</span>}
+        </>
+      );
+    }
     case "range":
       return (
         <>
@@ -523,8 +549,12 @@ function Picker({ ctx, onPick, onClose }: { ctx: Ctx; onPick: (n: Json) => void;
     <div className="picker" role="dialog" aria-label="Choose a condition" onKeyDown={(e) => e.key === "Escape" && onClose()}>
       {GROUPS.map((g) => {
         const leaves = LEAVES.filter(
-          (l) => l.group === g.name && (!l.sonarrOnly || ctx.target === "sonarr"),
+          (l) =>
+            l.group === g.name &&
+            (!l.sonarrOnly || ctx.target === "sonarr") &&
+            (l.kind !== "sources" || ctx.sources),
         );
+        if (!leaves.length) return null;
         return (
           <div className="picker-group" key={g.name}>
             <h4>
@@ -532,17 +562,20 @@ function Picker({ ctx, onPick, onClose }: { ctx: Ctx; onPick: (n: Json) => void;
             </h4>
             {leaves.map((l) => {
               const missing = (l.needs || []).filter((n) => !ctx.integrations?.[n]);
+              const noSources = l.kind === "sources" && !ctx.sources?.length;
+              const init = l.kind === "sources" ? ctx.sources?.[0] || "" : l.init;
               return (
                 <button
                   type="button"
                   key={l.name}
-                  disabled={missing.length > 0}
-                  onClick={() => onPick({ [l.name]: structuredClone(l.init) })}
+                  disabled={missing.length > 0 || noSources}
+                  onClick={() => onPick({ [l.name]: structuredClone(init) })}
                 >
-                  <span>{phrase(l.name, l.init).replace(/ by $/, " by …")}</span>
+                  <span>{phrase(l.name, init).replace(/ by $/, " by …")}</span>
                   {missing.length > 0 && (
                     <small>Connect {missing.map((m) => m[0].toUpperCase() + m.slice(1)).join(" + ")}</small>
                   )}
+                  {noSources && <small>Add a source on the Lists page first</small>}
                 </button>
               );
             })}
@@ -684,7 +717,7 @@ function Row({
           <Icon size={18} className="cond-icon" aria-hidden />
           <span className="sentence">
             {negated && <span className="not-tag">not</span>}
-            <LeafControls name={k} v={inner[k]} set={(v) => setInner({ [k]: v })} />
+            <LeafControls name={k} v={inner[k]} set={(v) => setInner({ [k]: v })} sources={ctx.sources} />
           </span>
           {notToggle}
           {remove}
