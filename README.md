@@ -122,7 +122,8 @@ Put a `crontab` in `/config`. cron starts jobs without the container environment
 
 Filter source lists **before** Radarr/Sonarr import titles. Sources include Trakt
 Popular/Trending, saved lists and Watchlist; StevenLu; Plex Watchlist; and TMDB
-Popular/Trending and saved lists.
+Popular/Trending, saved lists and collections. The same sources also power the
+`in_list` rule condition; `list_proxy.api_key` is only needed to serve feeds.
 
 See the **[list proxy setup guide](docs/list-proxy.md)** for credentials, a minimal
 config, CLI and Docker startup, exact feed URLs, output meanings and troubleshooting.
@@ -272,6 +273,29 @@ run in file order.
       - size_more_than: 20GB
       - not: { rating: { source: imdb, min: 6.0 } }
 ```
+
+### 🧩 Keep whole collections or lists together
+
+Unmonitor what you can stream, except a franchise you want in one place (a TMDB
+collection) and anything on your Trakt watchlist. Sources need no feed, only their
+own credentials.
+
+```yaml
+list_proxy:
+  tmdb_token: ${TMDB_READ_TOKEN}
+  sources:
+    mcu: { type: tmdb, mode: collection, list_id: 86311 }   # id from the TMDB collection URL
+    watchlist: { type: trakt, mode: watchlist, client_id: ${TRAKT_CLIENT_ID}, token: ${TRAKT_TOKEN} }
+rules:
+  - name: Unmonitor streamable movies
+    target: radarr
+    action: unmonitor
+    when: { streaming: my_providers }
+    unless: [{ in_list: [mcu, watchlist] }]
+```
+
+If a list cannot be fetched, `in_list` is unknown and the rule does not act on
+anything that run.
 
 More examples are in [`.examples/excludarr-example.yml`](.examples/excludarr-example.yml).
 
@@ -424,6 +448,11 @@ things that should stay gone.
 | `requested_by` | `bob` | Seerr |
 | `requested_more_than` / `requested_less_than` | `30d` | Seerr |
 | `requester_watched_more_than` | `30d` | Seerr + Tautulli |
+| `in_list` | `mcu` or `[mcu, watchlist]` (names from `list_proxy.sources`) | A list source |
+
+`in_list` matches on TMDB, IMDb or TVDB id; seasons and episodes use their series. Lists
+are cached for 6 hours. A list that cannot be fetched, or a title with no id type in
+common with a list, is unknown, never "not on the list".
 
 For seasons and series, `fully_watched` and `fully_watched_by` stay unknown while unaired episodes exist.
 A rule with this condition then waits for the finale.

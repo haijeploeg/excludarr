@@ -58,6 +58,10 @@ list_proxy:
       list_id: 12345
       # Private lists require an owner-authorized user token instead of the app token:
       # token: ${TMDB_USER_TOKEN}
+    tmdb_collection:
+      type: tmdb
+      mode: collection
+      list_id: 86311  # movies only
   lists:
     movies:
       target: radarr

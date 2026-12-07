@@ -55,7 +55,7 @@ def test_list_proxy_example(monkeypatch):
         monkeypatch.setenv(key, "example-secret")
     config, _ = load_config(Path(".examples/list-proxy-example.yml"))
     assert set(config.list_proxy.lists) == {"movies", "series"}
-    assert len(config.list_proxy.sources) == 9
+    assert len(config.list_proxy.sources) == 10
 
 
 def test_daemon_example(monkeypatch):

@@ -225,13 +225,16 @@ saved-list IDs and remove sources you do not use, along with their list referenc
 | Trakt | Popular/Trending movie or series charts, saved lists by user/list ID or slug, authenticated Watchlist | `client_id`; `token` for private lists/Watchlist |
 | StevenLu | Public movie feed, optionally a compatible `url` | None for the source itself |
 | Plex Watchlist | The token owner's online movie/show Watchlist | Source `token`, separate from the local Plex integration |
-| TMDB | Popular/Trending movie or series charts; saved mixed lists by numeric ID | Global `tmdb_token` or source `token`; private lists require an owner-authorized user token |
+| TMDB | Popular/Trending movie or series charts; saved mixed lists by numeric ID; movie collections (`mode: collection`, `list_id` from the collection URL) | Global `tmdb_token` or source `token`; private lists require an owner-authorized user token |
 
 Private TMDB authentication is described in [TMDB's list documentation](https://developer.themoviedb.org/v4/reference/list-details).
 Excludarr does not run interactive OAuth login, renew tokens or discover all your
 saved lists. Supply the tokens and IDs yourself. Renew tokens outside Excludarr.
 Even a source needing no token, such as StevenLu, may need `tmdb_token` to enrich
 missing metadata or export IDs.
+
+Sources can also be used without any feed, by the `in_list` rule condition. Then
+`api_key` and `lists` may be left out; they are required once you serve a feed.
 
 Charts default to the first **100** titles, configurable with `limit: 1..1000`.
 The limit applies **before** filters, so the outgoing feed may be shorter. TMDB
