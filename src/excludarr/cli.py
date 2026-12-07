@@ -630,6 +630,61 @@ def history(
             output.print_history(doc["items"], Console())
 
 
+notifications_app = typer.Typer(help="Notification channels.", no_args_is_help=True)
+app.add_typer(notifications_app, name="notifications")
+
+
+@notifications_app.command("test")
+def notifications_test(
+    name: Annotated[str | None, typer.Option("--name", help="Only this channel ID.")] = None,
+    format: FormatOpt = OutputFormat.table,
+) -> None:
+    """Send a test notification to every enabled channel, or only --name."""
+    from excludarr import notifications
+    from excludarr.config import ConfigError, load_config
+
+    with _command("notifications test", format) as doc:
+        config = load_config(state["config"])[0]
+        if name is not None and name not in config.notifications:
+            raise ConfigError(f"unknown notification channel {name!r}")
+        items = []
+        for channel_id, channel in config.notifications.items():
+            if channel_id != name if name else not channel.enabled:
+                continue
+            error = None
+            try:
+                notifications.send_test(channel)
+            except ConfigError as failure:
+                error = str(failure)
+            items.append(
+                {
+                    "id": channel_id,
+                    "name": channel.name or channel_id,
+                    "delivered": error is None,
+                    "error": error,
+                }
+            )
+        failed = sum(not item["delivered"] for item in items)
+        doc["items"] = items
+        doc["summary"] = {"count": len(items), "failed": failed}
+        if format == OutputFormat.table:
+            output.print_rows(
+                "Notifications",
+                {"id": "ID", "name": "Name", "delivered": "Delivered", "error": "Error"},
+                [
+                    item
+                    | {
+                        "delivered": "yes" if item["delivered"] else "no",
+                        "error": item["error"] or "",
+                    }
+                    for item in items
+                ],
+                Console(),
+            )
+        if failed:
+            raise typer.Exit(2)
+
+
 config_app = typer.Typer(help="Configuration.", no_args_is_help=True)
 app.add_typer(config_app, name="config")
 

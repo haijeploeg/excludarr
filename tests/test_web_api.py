@@ -367,3 +367,29 @@ def test_list_refresh_failure_notifies(tmp_path, respx_mock, sent):
         assert response.status_code == 422
     assert [t for _, t, _ in sent] == ["Excludarr: list refresh failed"]
     assert "movies" in sent[0][2] and "feed-secret" not in sent[0][2]
+
+
+def test_notification_test_endpoint_uses_stored_url(tmp_path, sent):
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    app.state.store.update(
+        {
+            "integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}},
+            "notifications": {"d": {"apprise_url": "json://stored-host/x"}},
+        },
+        "absent",
+    )
+    with TestClient(app) as client:
+        assert client.post("/api/notifications/test", json={"id": "d"}).status_code == 401
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+        response = client.post(
+            "/api/notifications/test", headers=headers, json={"id": "d", "events": []}
+        )
+        assert response.status_code == 200 and response.json() == {"delivered": True}
+        assert sent[0][0] == "json://stored-host/x" and "stored-host" not in response.text
+        response = client.post(
+            "/api/notifications/test",
+            headers=headers,
+            json={"id": "new", "apprise_url": "nope://secret-draft"},
+        )
+        assert response.status_code == 422 and "secret-draft" not in response.text
+        assert response.json()["detail"] == "Notification failed; check the Apprise URL"
