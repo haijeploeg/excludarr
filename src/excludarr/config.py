@@ -1,5 +1,6 @@
 """Configuration models and loading for Excludarr v2."""
 
+import logging
 import os
 import re
 from datetime import timedelta
@@ -165,6 +166,9 @@ class NotificationChannel(BaseModel):
     @classmethod
     def _apprise_url(cls, v: str) -> str:
         import apprise  # lazy: keeps CLI start-up fast
+
+        # Apprise logs unparseable URLs (tokens included) and request URLs at debug level.
+        logging.getLogger("apprise").setLevel(logging.CRITICAL)
 
         if not v.strip() or not apprise.Apprise().add(v):
             raise ValueError("apprise_url is not a valid Apprise URL")

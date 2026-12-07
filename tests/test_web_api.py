@@ -131,10 +131,20 @@ def test_activation_requires_current_successful_preview(tmp_path, monkeypatch):
         assert client.post("/api/rules/activate", headers=headers, json=body).status_code == 409
 
 
-def test_rescue_and_records_use_real_repository(tmp_path, sent):
+def test_rescue_and_records_use_real_repository(tmp_path, monkeypatch):
     from datetime import UTC, datetime, timedelta
 
+    from excludarr import notifications
+    from excludarr.locking import execution_lock
     from excludarr.storage.repo import Repo
+
+    sent = []
+
+    def send_outside_lock(url, title, body):
+        with execution_lock(f"sqlite:///{tmp_path}/excludarr.db"):  # WorkBusy if still held
+            sent.append((url, title, body))
+
+    monkeypatch.setattr(notifications, "_send", send_outside_lock)
 
     app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
     channel = {"apprise_url": "json://localhost/d", "events": ["left_queue"]}
