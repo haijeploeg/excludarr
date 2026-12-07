@@ -37,6 +37,10 @@ class ConfigError(ValueError):
     pass
 
 
+class PublicConfigError(ConfigError):
+    """A message built only from rule and source names, never values: safe to show in the UI."""
+
+
 def _normalize_url(v: str) -> str:
     if not v.startswith(("http://", "https://")):
         raise ConfigError("url must start with http:// or https://")
@@ -226,7 +230,7 @@ class Config(BaseModel):
                         kind = "movie" if r.target == "radarr" else "series"
                         self.list_proxy.check_source(name, kind)
                     except ValueError as error:
-                        raise ConfigError(f"rule {r.name!r}: {error}") from error
+                        raise PublicConfigError(f"rule {r.name!r}: {error}") from error
             needed = set().union(*(required_integrations(c) for c in [r.when, *r.unless]))
             missing = sorted(n for n in needed if getattr(self.integrations, n) is None)
             if missing:

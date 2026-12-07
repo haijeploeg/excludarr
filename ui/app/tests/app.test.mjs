@@ -515,3 +515,36 @@ test("lists page offers TMDB collections as a source", async (t) => {
   const mode = document.querySelector("#source-mode");
   assert.ok([...mode.options].some((o) => o.value === "collection"));
 });
+
+test("is on list only offers sources that fit the rule target and keeps one checked", async (t) => {
+  const data = {
+    rules: [],
+    integrations: { sonarr: { url: "http://sonarr" } },
+    list_proxy: {
+      sources: {
+        mcu: { type: "tmdb", mode: "collection", list_id: 1 },
+        popular: { type: "stevenlu" },
+        shows: { type: "trakt", mode: "watchlist" },
+      },
+    },
+  };
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "current", data, secrets: {} },
+    "/api/runtime": {},
+    "/api/conditions": [],
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/rules";
+  await settle();
+  [...document.querySelectorAll("button")].find((b) => b.textContent === "New rule").click();
+  await settle();
+  const adds = [...document.querySelectorAll("button")].filter((b) => b.textContent.includes("Add condition"));
+  adds[adds.length - 1].click();
+  await settle();
+  [...document.querySelectorAll(".picker button")].find((b) => b.textContent.startsWith("is on list")).click();
+  await settle();
+  const boxes = [...document.querySelectorAll(".sentence label.check")];
+  assert.deepEqual(boxes.map((l) => l.textContent), ["shows"]);
+  assert.ok(boxes[0].querySelector("input").disabled);
+});

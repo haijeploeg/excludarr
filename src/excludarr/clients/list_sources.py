@@ -94,9 +94,13 @@ def _tmdb_collection(collection_id: int, headers: dict) -> list[ListItem]:
         http._client.close()
     result = []
     for raw in _array(data["parts"]):
+        if raw.get("media_type", "movie") != "movie":
+            continue  # a collection is for movies; skip anything else rather than mislabel it
         date = raw.get("release_date") or ""
         year = int(date[:4]) if date[:4].isdigit() else None
-        result.append(_item(raw["title"], "movie", year=year, tmdb=raw["id"]))
+        # Responses use "title"; TMDB's published schema says "name".
+        title = raw.get("title") or raw.get("name")
+        result.append(_item(title, "movie", year=year, tmdb=raw["id"]))
     return result
 
 

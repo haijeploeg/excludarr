@@ -93,7 +93,7 @@ def test_in_list_no_shared_id_type_is_unknown(lists):
     ctx = lists({"tmdb": [ListItem("Show", "series", tmdb_id=5)], "empty": []})
     assert check({"in_list": "tmdb"}, item("series", tvdb_id=9), ctx) == (
         None,
-        {UnknownReason.OTHER},
+        {UnknownReason.LIST_NO_COMMON_ID},
     )
     assert check({"in_list": "tmdb"}, item("series"), ctx)[0] is None
     # an empty list has nothing on it: not unknown
