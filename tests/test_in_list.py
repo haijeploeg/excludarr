@@ -194,3 +194,22 @@ def test_in_list_config_validation(minimal_cfg):
                 },
             }
         )
+
+
+def test_in_list_entry_without_shared_id_type_is_unknown(lists):
+    # One entry lacks a TVDB id: a TVDB-only series might be that entry, so it is not "absent".
+    shows = [ListItem("A", "series", tmdb_id=500), ListItem("B", "series", tvdb_id=9)]
+    ctx = lists({"w": shows})
+    assert check({"in_list": "w"}, item("series", tvdb_id=123), ctx)[0] is None
+    assert check({"in_list": "w"}, item("series", tvdb_id=9), ctx)[0] is True
+    assert check({"in_list": "w"}, item("series", tvdb_id=123, tmdb_id=7), ctx)[0] is False
+
+
+def test_in_list_token_change_invalidates_cache(lists, tmp_path):
+    repo = Repo(f"sqlite:///{tmp_path}/db")
+    entries = {"s": [ListItem("A", "movie", tmdb_id=1)]}
+    check({"in_list": "s"}, item(tmdb_id=1), lists(entries, repo=repo))
+    other_account = {"s": TMDB_SOURCE | {"list_id": 1, "token": "another-secret"}}
+    check({"in_list": "s"}, item(tmdb_id=1), lists(entries, other_account, repo))
+    assert lists.calls == ["s", "s"]
+    assert not any("another-secret" in k for k in repo_keys(repo))

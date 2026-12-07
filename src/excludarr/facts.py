@@ -1,6 +1,7 @@
 """Facts about library items, looked up lazily from integrations."""
 
 import hashlib
+import json
 import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -10,6 +11,7 @@ from threading import Lock
 from typing import Any, Literal
 
 import httpx
+from pydantic import SecretStr
 
 from excludarr.clients.http import IntegrationError
 from excludarr.clients.justwatch import Avail, JustWatchClient, Provider
@@ -21,6 +23,8 @@ from excludarr.clients.tautulli import TautulliClient
 from excludarr.config import Config, ConfigError
 from excludarr.items import MediaItem
 from excludarr.lists.items import ID_FIELDS, ListItem
+
+KINDS = ("movie", "series")
 from excludarr.storage.repo import Repo
 
 log = logging.getLogger(__name__)
@@ -326,36 +330,50 @@ class Context:
     # --- watch / requests ------------------------------------------------
     # --- list sources ----------------------------------------------------
 
-    def list_ids(self, name: str) -> dict[str, dict[str, set]] | None:
-        """Ids per kind and id field on list source `name`; None when it is unavailable."""
+    def list_ids(self, name: str) -> dict[str, dict] | None:
+        """Per kind: {"ids": {field: set}, "shapes": {frozenset of fields an entry has}}.
+
+        None when source `name` is unavailable this run.
+        """
+        key = ("list ids", name)
+        if key in self._memo:
+            return self._memo[key]
         proxy = self.config.list_proxy
         source = proxy.sources[name]
+        token = proxy.tmdb_token.get_secret_value() if proxy.tmdb_token else None
 
         def fetch():
             from excludarr.clients import list_sources
 
-            token = proxy.tmdb_token.get_secret_value() if proxy.tmdb_token else None
-            ids = {kind: {f: [] for f in ID_FIELDS} for kind in ("movie", "series")}
+            out = {kind: {"ids": {f: [] for f in ID_FIELDS}, "shapes": []} for kind in KINDS}
             for entry in list_sources.fetch_source(source, tmdb_token=token):
-                for f in ID_FIELDS:
-                    if getattr(entry, f) is not None:
-                        ids[entry.kind][f].append(getattr(entry, f))
-            return ids
+                present = [f for f in ID_FIELDS if getattr(entry, f) is not None]
+                for f in present:
+                    out[entry.kind]["ids"][f].append(getattr(entry, f))
+                if present not in out[entry.kind]["shapes"]:
+                    out[entry.kind]["shapes"].append(present)
+            return out
 
-        # Secrets dump as "**********", so the key changes with the source but leaks nothing.
-        digest = hashlib.sha256(source.model_dump_json().encode()).hexdigest()[:16]
+        # Hash secrets in too: a token decides whose watchlist is fetched. Only a hash is stored.
+        config = {
+            field: value.get_secret_value() if isinstance(value, SecretStr) else value
+            for field, value in source
+        }
+        config["global tmdb token"] = token if source.type == "tmdb" else None
+        digest = hashlib.sha256(json.dumps(config, sort_keys=True, default=str).encode())
+        cache_key = f"list-source:{name}:{digest.hexdigest()[:16]}"
         raw = self._once(
-            f"list source {name}",
-            lambda: self._cached(f"list-source:{name}:{digest}", fetch, timedelta(hours=6)),
+            f"list source {name}", lambda: self._cached(cache_key, fetch, timedelta(hours=6))
         )
         if raw is None:
             return None
-        key = ("list ids", name)
-        if key not in self._memo:
-            self._memo[key] = {
-                kind: {f: set(values) for f, values in fields.items()}
-                for kind, fields in raw.items()
+        self._memo[key] = {
+            kind: {
+                "ids": {f: set(values) for f, values in data["ids"].items()},
+                "shapes": {frozenset(shape) for shape in data["shapes"]},
             }
+            for kind, data in raw.items()
+        }
         return self._memo[key]
 
     def _once(self, name: str, fetch) -> Any | None:
