@@ -312,11 +312,10 @@ def _in_list(p, item: MediaItem, ctx: Context) -> Observation | UnknownReason:
             failed = True
             continue
         entries = ids[kind]
-        shared = [f for f in mine if entries[f]]
-        if any(mine[f] in entries[f] for f in shared):
+        if any(mine[f] in entries["ids"][f] for f in mine):
             return Observation(True, {"list": name})
-        # Entries exist but none can be compared with this item: not knowing is not "absent".
-        unknown = unknown or (any(entries.values()) and not shared)
+        # An entry with no id type in common with the item could be this item: not "absent".
+        unknown = unknown or any(not shape & mine.keys() for shape in entries["shapes"])
     if failed:
         return UnknownReason.LIST_UNAVAILABLE
     if unknown:
