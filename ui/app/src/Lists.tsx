@@ -461,11 +461,13 @@ export function Lists({ doc, save, work, busy, error }: Shared & { error: string
                         ? { media_type: "movie", limit: 100 }
                         : mode === "list"
                           ? { list_id: source.type === "tmdb" ? 1 : "", ...(source.type === "trakt" ? { user: "" } : {}) }
-                          : {}),
+                          : mode === "collection"
+                            ? { list_id: 1 }
+                            : {}),
                     });
                   }}
                 >
-                  {["popular", "trending", "list", ...(source.type === "trakt" ? ["watchlist"] : [])].map((v) => (
+                  {["popular", "trending", "list", ...(source.type === "trakt" ? ["watchlist"] : ["collection"])].map((v) => (
                     <option key={v} value={v}>
                       {v === "list" ? "saved list" : v}
                     </option>
@@ -492,6 +494,18 @@ export function Lists({ doc, save, work, busy, error }: Shared & { error: string
                     />
                   </Field>
                 </>
+              )}
+              {source.mode === "collection" && (
+                <Field label="Collection ID" htmlFor="source-collection" help="The number in the TMDB collection URL, for example 86311.">
+                  <input
+                    id="source-collection"
+                    required
+                    type="number"
+                    min={1}
+                    value={source.list_id || ""}
+                    onChange={(e) => sourceField("list_id", Number(e.target.value))}
+                  />
+                </Field>
               )}
               {source.mode === "list" && (
                 <>

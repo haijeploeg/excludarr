@@ -132,7 +132,7 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
   const [preview, setPreview] = useState<Json | null>(null);
   const [confirm, setConfirm] = useState<"" | "activate" | "delete">("");
   const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
-  const ctx = { target: draft.target, integrations };
+  const ctx = { target: draft.target, integrations, sources: Object.keys(doc.data.list_proxy?.sources || {}) };
   function change(patch: Json) {
     setDraft({ ...draft, preview: draft.preview, ...patch });
     setPreview(null);
