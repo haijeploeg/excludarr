@@ -48,6 +48,8 @@ rules:
       streaming: my_providers
     unless:                      # any true leaf skips the item
       - tag: keep
+      # Keep a whole TMDB collection or list together; names come from list_proxy.sources:
+      # - in_list: mcu           # with list_proxy: {sources: {mcu: {type: tmdb, mode: collection, list_id: 86311}}}
 
   - name: Stale movies
     target: radarr
