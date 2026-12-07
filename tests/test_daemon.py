@@ -307,3 +307,16 @@ def test_daemon_quality_matches_and_unknowns(tmp_path, monkeypatch):
     assert job["summary"]["matches"] == 1
     assert job["summary"]["unknown"] == 1
     assert repo.queue_all() == [] and repo.history() == []
+
+
+def test_sources_only_config_has_no_feeds(tmp_path):
+    config = Config.model_validate(
+        {
+            "database": f"sqlite:///{tmp_path}/db",
+            "integrations": {"radarr": {"url": "http://r", "api_key": "private-key"}},
+            "list_proxy": {"sources": {"s": {"type": "stevenlu"}}},
+        }
+    )
+    assert configured_jobs(config) == []
+    with pytest.raises(ConfigError, match="scheduled jobs or configured list feeds"):
+        run_daemon(config, Repo(config.database), host="127.0.0.1", port=0, stop=Event())

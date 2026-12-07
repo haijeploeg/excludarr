@@ -91,3 +91,29 @@ def test_invalid_unknown_policy():
     data["lists"]["movies"]["on_unknown"] = "hold"
     with pytest.raises(ValidationError):
         ListProxyConfig.model_validate(data)
+
+
+def test_tmdb_collection_source_validates():
+    from excludarr.list_config import SourceConfig
+
+    SourceConfig.model_validate({"type": "tmdb", "mode": "collection", "list_id": 86311})
+    for bad in (
+        {"type": "tmdb", "mode": "collection"},
+        {"type": "tmdb", "mode": "collection", "list_id": 1, "media_type": "movie"},
+        {"type": "trakt", "mode": "collection", "list_id": 1, "client_id": "c"},
+    ):
+        with pytest.raises(ValidationError):
+            SourceConfig.model_validate(bad)
+    collection = {"type": "tmdb", "mode": "collection", "list_id": 1}
+    series = proxy(collection) | {
+        "lists": {"tv": {"target": "sonarr", "sources": ["s"], "when": {"year": {"min": 2000}}}}
+    }
+    with pytest.raises(ValidationError):
+        ListProxyConfig.model_validate(series)
+
+
+def test_api_key_only_required_with_lists():
+    p = ListProxyConfig.model_validate({"sources": {"s": {"type": "stevenlu"}}})
+    assert p.api_key is None and p.lists == {}
+    with pytest.raises(ValidationError):
+        ListProxyConfig.model_validate({k: v for k, v in proxy().items() if k != "api_key"})

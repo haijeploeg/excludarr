@@ -136,13 +136,10 @@ def execute_batch(
 
 def run_daemon(config, repo, *, host, port, stop, now=utc_now, get_config=None, serve_http=True):
     jobs = configured_jobs(config)
-    if not jobs and config.list_proxy is None and get_config is None:
+    feeds = bool(config.list_proxy and config.list_proxy.lists)
+    if not jobs and not feeds and get_config is None:
         raise ConfigError("daemon needs scheduled jobs or configured list feeds")
-    server = (
-        make_server(config, repo, host, port)
-        if serve_http and config.list_proxy is not None
-        else None
-    )
+    server = make_server(config, repo, host, port) if serve_http and feeds else None
     server_thread = worker = None
     instance = str(uuid4())
     initialized = False

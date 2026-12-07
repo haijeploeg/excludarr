@@ -749,8 +749,8 @@ def _list_config():
     from excludarr.storage.repo import Repo
 
     config, path = load_config(state["config"])
-    if config.list_proxy is None:
-        raise ConfigError("list_proxy is not configured")
+    if config.list_proxy is None or not config.list_proxy.lists:
+        raise ConfigError("no outgoing lists are configured")
     return config, Repo(database_url(config, path))
 
 
@@ -941,7 +941,7 @@ def daemon_command(
             try:
                 repo = Repo(url)
                 jobs = configured_jobs(config)
-                if not jobs and config.list_proxy is None:
+                if not jobs and not (config.list_proxy and config.list_proxy.lists):
                     raise ConfigError("daemon needs scheduled jobs or configured list feeds")
                 now = datetime.now(UTC)
                 planner = Planner(jobs, config.scheduler.timezone, now, repo.job_watermarks())
@@ -960,7 +960,7 @@ def daemon_command(
                     ],
                     Console(stderr=True),
                 )
-                if config.list_proxy is not None:
+                if config.list_proxy and config.list_proxy.lists:
                     output.print_feed_endpoints(config, host, port, Console(stderr=True))
                 for warning in schedule_warnings(config, now):
                     typer.echo(f"warning: {warning}", err=True)
