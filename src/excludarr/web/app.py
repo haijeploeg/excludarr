@@ -354,7 +354,7 @@ def create_app(
 
     @app.post("/api/rescue")
     def rescue_item(body: dict):
-        from excludarr import engine
+        from excludarr import engine, notifications
         from excludarr.facts import Clients, Context
         from excludarr.items import build_radarr_items, build_sonarr_items
         from excludarr.locking import execution_lock
@@ -373,6 +373,9 @@ def create_app(
             repo.queue_remove(row.rule, row.item_key)
             if body.get("forever"):
                 repo.exception_add(row.rule, row.item_key, row.title)
+            notifications.deliver(
+                config, "left_queue", notifications.rescued_message(row.rule, row.title)
+            )
             if config.integrations.plex:
                 clients = Clients.from_config(config)
                 try:

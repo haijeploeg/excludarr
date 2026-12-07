@@ -72,7 +72,7 @@ def env(tmp_path, monkeypatch, minimal_cfg):
     monkeypatch.setattr(engine, "execute", fake_execute)
     repo = Repo(f"sqlite:///{tmp_path / 'db.sqlite'}")
 
-    def make(rules, movies=(), seasons=(), series_=(), episodes=(), now=NOW):
+    def make(rules, movies=(), seasons=(), series_=(), episodes=(), now=NOW, config=None):
         monkeypatch.setattr(engine, "build_radarr_items", lambda radarr: list(movies))
         monkeypatch.setattr(
             engine,
@@ -89,6 +89,7 @@ def env(tmp_path, monkeypatch, minimal_cfg):
                     "plex": {"url": "http://plex:32400", "token": "t"},
                 },
                 "rules": rules,
+                **(config or {}),
             }
         )
         plex = FakePlex()
@@ -583,3 +584,55 @@ def test_run_skips_plex_scan_without_watch_leaf(env):
     ctx.clients.plex, ctx.clients.tautulli = ScanPlex(), object()
     engine.run(ctx, dry_run=True)
     assert ctx.clients.plex.calls == 0
+
+
+CHANNEL = {"d": {"apprise_url": "json://localhost/d", "events": ["leaving_soon", "run_failed"]}}
+
+
+def test_real_run_notifies_and_dry_run_does_not(env, sent):
+    from excludarr.execution import execute_rules
+
+    rules = [rule(grace_period="7d")]
+    ctx = env["make"](rules, movies=[movie(1)], config={"notifications": CHANNEL})
+    execute_rules(ctx, dry_run=True)
+    assert sent == []
+    execute_rules(ctx, dry_run=False)
+    assert [t for _, t, _ in sent] == ["Excludarr: 1 titles leaving soon"]
+
+
+def test_quiet_run_sends_nothing(env, sent):
+    from excludarr.execution import execute_rules
+
+    rules = [rule("p", preview=True, grace_period="7d"), rule("none", when={"monitored": False})]
+    ctx = env["make"](rules, movies=[movie(1)], config={"notifications": CHANNEL})
+    execute_rules(ctx, dry_run=False)
+    assert sent == []
+
+
+def test_preflight_failure_sends_run_failed_and_reraises(env, sent, monkeypatch):
+    from excludarr.clients.http import IntegrationError
+    from excludarr.execution import execute_rules
+
+    ctx = env["make"]([rule()], movies=[movie(1)], config={"notifications": CHANNEL})
+
+    def down(radarr):
+        raise IntegrationError("radarr", "connection refused", None)
+
+    monkeypatch.setattr(engine, "build_radarr_items", down)
+    with pytest.raises(IntegrationError):
+        execute_rules(ctx, dry_run=False)
+    assert [t for _, t, _ in sent] == ["Excludarr: run failed"]
+    assert "refused" in sent[0][2]  # fixture secrets are single letters, so they redact a lot
+
+
+def test_notification_bug_does_not_break_run(env, monkeypatch):
+    from excludarr import notifications
+    from excludarr.execution import execute_rules
+
+    def broken(reports):
+        raise ZeroDivisionError
+
+    monkeypatch.setattr(notifications, "run_messages", broken)
+    ctx = env["make"]([rule()], movies=[movie(1)], config={"notifications": CHANNEL})
+    reports = execute_rules(ctx, dry_run=False)
+    assert env["executed"] == [("r", "radarr:movie:1")] and len(reports) == 1

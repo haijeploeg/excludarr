@@ -131,14 +131,19 @@ def test_activation_requires_current_successful_preview(tmp_path, monkeypatch):
         assert client.post("/api/rules/activate", headers=headers, json=body).status_code == 409
 
 
-def test_rescue_and_records_use_real_repository(tmp_path):
+def test_rescue_and_records_use_real_repository(tmp_path, sent):
     from datetime import UTC, datetime, timedelta
 
     from excludarr.storage.repo import Repo
 
     app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    channel = {"apprise_url": "json://localhost/d", "events": ["left_queue"]}
     app.state.store.update(
-        {"integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}}}, "absent"
+        {
+            "integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}},
+            "notifications": {"d": channel},
+        },
+        "absent",
     )
     repo = Repo(f"sqlite:///{tmp_path}/excludarr.db")
     now = datetime.now(UTC)
@@ -154,6 +159,7 @@ def test_rescue_and_records_use_real_repository(tmp_path):
         assert response.status_code == 200
         assert not repo.queue_all()
         assert repo.exceptions_for("gone-rule") == {"radarr:movie:1"}
+        assert [t for _, t, _ in sent] == ["Excludarr: 1 title left the queue"]
         assert (
             client.post(
                 "/api/rescue",
@@ -330,3 +336,34 @@ def test_add_exception_for_existing_rule_only(tmp_path):
         everywhere = {**body, "rule": "*", "item_key": "radarr:movie:2"}
         assert client.post("/api/exceptions/add", headers=headers, json=everywhere).is_success
         assert repo.exceptions_for("any-future-rule") == {"radarr:movie:2"}
+
+
+def test_list_refresh_failure_notifies(tmp_path, respx_mock, sent):
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    app.state.store.update(
+        {
+            "integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}},
+            "list_proxy": {
+                "api_key": "feed-secret",
+                "sources": {"s": {"type": "stevenlu"}},
+                "lists": {
+                    "movies": {
+                        "target": "radarr",
+                        "sources": ["s"],
+                        "when": {"year": {"max": 1999}},
+                    }
+                },
+            },
+            "notifications": {
+                "d": {"apprise_url": "json://localhost/d", "events": ["list_failed"]}
+            },
+        },
+        "absent",
+    )
+    respx_mock.get("https://s3.amazonaws.com/popular-movies/movies.json").respond(500)
+    with TestClient(app) as client:
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+        response = client.post("/api/lists/refresh", headers=headers, json={"name": "movies"})
+        assert response.status_code == 422
+    assert [t for _, t, _ in sent] == ["Excludarr: list refresh failed"]
+    assert "movies" in sent[0][2] and "feed-secret" not in sent[0][2]

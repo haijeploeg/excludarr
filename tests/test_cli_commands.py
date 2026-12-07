@@ -872,3 +872,14 @@ def test_rating_keys_prune_json(env, monkeypatch):
     result = env["invoke"]("rating-keys", "prune", "-o", "json")
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["summary"]["removed"] == 0
+
+
+def test_rescue_sends_left_queue(env, sent):
+    channel = {"apprise_url": "json://localhost/d", "events": ["left_queue"]}
+    env["write"](notifications={"d": channel})
+    key = "radarr:movie:1"
+    env["repo"].queue_add("r", key, "Bravo", 1, datetime.now(UTC))
+    assert env["invoke"]("rescue", key, "--rule", "r", "--once").exit_code == 0
+    assert [(t, b) for _, t, b in sent] == [
+        ("Excludarr: 1 title left the queue", "**r**\n- Bravo (rescued)")
+    ]
