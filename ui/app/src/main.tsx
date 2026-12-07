@@ -33,6 +33,7 @@ const NAV = [
     children: [
       ["settings/connections", "Connections"],
       ["settings/streaming", "Streaming"],
+      ["settings/notifications", "Notifications"],
       ["settings/general", "General"],
     ],
   },

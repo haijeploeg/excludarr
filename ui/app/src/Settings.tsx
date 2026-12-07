@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { CircleCheck, Plug, Save, Search } from "lucide-react";
+import { Bell, CircleCheck, Plug, Plus, Save, Search } from "lucide-react";
 import { api, type Json } from "./api";
 import type { Shared } from "./types";
-import { SERVICES } from "./lib";
+import { NOTIFY_EVENTS, NOTIFY_SERVICES, SERVICES, channelId } from "./lib";
 import { Field, Modal, Pill, Section, Toolbar, ToolButton } from "./ui";
 
 const secretKey = (name: string) => (name === "plex" ? "token" : "api_key");
@@ -296,6 +296,7 @@ export function Settings(props: Shared & { section: string; error: string }) {
     setDraft(structuredClone(integrations[name] || { url: "" }));
     setTested("");
   }
+  if (section === "notifications") return <Notifications {...props} />;
   if (section === "connections" || !section)
     return (
       <>
@@ -469,5 +470,185 @@ function PasswordForm({ busy, work }: Pick<Shared, "busy" | "work">) {
         </div>
       </Section>
     </form>
+  );
+}
+
+const NEW_CHANNEL: Json = {
+  service: "discord",
+  enabled: true,
+  events: NOTIFY_EVENTS.map(([e]) => e).filter((e) => e !== "left_queue"),
+};
+
+function Notifications({ doc, busy, work, save, error }: Shared & { error: string }) {
+  const channels: Json = doc.data.notifications || {};
+  const [editing, setEditing] = useState<string | null>(null); // channel id, or "" for a new one
+  const [draft, setDraft] = useState<Json>({});
+  const [sent, setSent] = useState(false);
+  const stored = !!editing && !!doc.secrets[`notifications.${editing}.apprise_url`]?.configured;
+  const service = NOTIFY_SERVICES[draft.service] || NOTIFY_SERVICES.other;
+  const events: string[] = draft.events || [];
+  function open(id: string) {
+    setEditing(id);
+    setDraft(structuredClone(id ? channels[id] : NEW_CHANNEL));
+    setSent(false);
+  }
+  const change = (next: Json) => {
+    setDraft(next);
+    setSent(false);
+  };
+  return (
+    <>
+      <Toolbar>
+        <ToolButton icon={Plus} label="Add channel" onClick={() => open("")} disabled={busy} />
+      </Toolbar>
+      <div className="content">
+        <p className="stats">Excludarr sends one summary per event per run through Apprise.</p>
+        <div className="service-grid">
+          {Object.entries(channels).map(([id, ch]) => (
+            <button key={id} className="service" onClick={() => open(id)}>
+              <span className="service-head">
+                <strong>{ch.name || id}</strong>
+                {ch.enabled === false ? <Pill>Disabled</Pill> : <Pill tone="green">Enabled</Pill>}
+              </span>
+              <span className="meta">{(NOTIFY_SERVICES[ch.service] || NOTIFY_SERVICES.other).label}</span>
+              <span className="url">
+                {(ch.events || []).length} {(ch.events || []).length === 1 ? "event" : "events"}
+              </span>
+            </button>
+          ))}
+          {!Object.keys(channels).length && <p className="hint">No channels yet. Add one to get notified.</p>}
+        </div>
+      </div>
+      <Modal
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title={editing ? `${channels[editing]?.name || editing} channel` : "New channel"}
+        footer={
+          editing !== null && (
+            <>
+              {editing && (
+                <button
+                  className="danger-outline push-left"
+                  disabled={busy}
+                  onClick={() =>
+                    work(async () => {
+                      await save({ notifications: { [editing]: null } });
+                      setEditing(null);
+                    })
+                  }
+                >
+                  Remove
+                </button>
+              )}
+              {sent && (
+                <span className="ok" role="status">
+                  <CircleCheck size={16} aria-hidden /> Sent
+                </span>
+              )}
+              <button
+                className="secondary"
+                disabled={busy || (!stored && !draft.apprise_url)}
+                onClick={() =>
+                  work(async () => {
+                    setSent(false);
+                    await api("/notifications/test", { id: editing, ...draft });
+                    setSent(true);
+                  })
+                }
+              >
+                <Bell size={16} aria-hidden /> Test
+              </button>
+              <button type="submit" form="notification-form" className="primary" disabled={busy}>
+                Save
+              </button>
+            </>
+          )
+        }
+      >
+        {error && (
+          <p className="banner red" role="alert">
+            {error}
+          </p>
+        )}
+        {editing !== null && (
+          <form
+            id="notification-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const id = editing || channelId(draft.name || "", Object.keys(channels));
+              work(async () => {
+                await save({ notifications: { [id]: draft } });
+                setEditing(null);
+              });
+            }}
+          >
+            <Field label="Name" htmlFor="notify-name">
+              <input
+                id="notify-name"
+                value={draft.name || ""}
+                placeholder="My phone"
+                onChange={(e) => change({ ...draft, name: e.target.value || undefined })}
+              />
+            </Field>
+            <Field label="Service" htmlFor="notify-service">
+              <select id="notify-service" value={draft.service || "other"} onChange={(e) => change({ ...draft, service: e.target.value })}>
+                {Object.entries(NOTIFY_SERVICES).map(([key, s]) => (
+                  <option key={key} value={key}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              label="Apprise URL"
+              htmlFor="notify-url"
+              help={
+                <>
+                  {stored ? "Stored. Leave empty to keep it. " : `For example ${service.example}. `}
+                  <a href={service.docs} target="_blank" rel="noreferrer">
+                    How to get this
+                  </a>
+                </>
+              }
+            >
+              <input
+                id="notify-url"
+                type="password"
+                autoComplete="off"
+                required={!stored}
+                value={draft.apprise_url || ""}
+                placeholder={stored ? "••••••••" : service.example}
+                onChange={(e) => {
+                  const next = { ...draft };
+                  if (e.target.value) next.apprise_url = e.target.value;
+                  else delete next.apprise_url;
+                  change(next);
+                }}
+              />
+            </Field>
+            <Field label="Status">
+              <label className="check">
+                <input type="checkbox" checked={draft.enabled !== false} onChange={(e) => change({ ...draft, enabled: e.target.checked })} />
+                Enabled
+              </label>
+            </Field>
+            <Field label="Notify me about">
+              {NOTIFY_EVENTS.map(([key, label]) => (
+                <label className="check" key={key}>
+                  <input
+                    type="checkbox"
+                    checked={events.includes(key)}
+                    onChange={(e) =>
+                      change({ ...draft, events: e.target.checked ? [...events, key] : events.filter((x) => x !== key) })
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+            </Field>
+          </form>
+        )}
+      </Modal>
+    </>
   );
 }

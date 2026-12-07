@@ -393,3 +393,72 @@ test("rule list reads each rule as a sentence with negation folded in", async (t
   assert.match(sentence, /unless it is tagged keep or pinned/);
   assert.match(sentence, /start monitoring it and search for it right away/);
 });
+
+test("notifications settings add a channel with per-service help and events", async (t) => {
+  const config = { revision: "current", data: { rules: [], notifications: {} }, secrets: {} };
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": config,
+    "/api/runtime": {},
+    "/api/conditions": [],
+  });
+  t.after(() => dom.window.close());
+  const patches = [];
+  dom.window.fetch = async (url, options = {}) => {
+    if (url === "/api/config" && options.method === "PATCH")
+      patches.push(JSON.parse(options.body).patch);
+    return { ok: true, json: async () => (url === "/api/conditions" ? [] : config) };
+  };
+  const type = (el, value) => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(el, value);
+    el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  };
+  dom.window.location.hash = "#/settings/notifications";
+  await settle();
+  [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Add channel")).click();
+  await settle();
+  const service = document.querySelector("#notify-service");
+  service.value = "telegram";
+  service.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  await settle();
+  assert.match(document.querySelector("#notify-url").placeholder, /tgram:\/\//);
+  [...document.querySelectorAll("label.check")]
+    .find((l) => l.textContent.includes("Action done"))
+    .querySelector("input")
+    .click();
+  type(document.querySelector("#notify-name"), "My Phone");
+  type(document.querySelector("#notify-url"), "tgram://bot/chat");
+  await settle();
+  document
+    .querySelector("#notification-form")
+    .dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+  const channel = patches[0].notifications["my-phone"];
+  assert.equal(channel.service, "telegram");
+  assert.equal(channel.apprise_url, "tgram://bot/chat");
+  assert.ok(!channel.events.includes("action_done") && !channel.events.includes("left_queue"));
+  assert.ok(channel.events.includes("leaving_soon"));
+});
+
+test("a stored notification channel never shows its Apprise URL", async (t) => {
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: { rules: [], notifications: { phone: { name: "Phone", service: "ntfy", events: ["run_failed"] } } },
+      secrets: { "notifications.phone.apprise_url": { configured: true, source: "file" } },
+    },
+    "/api/runtime": {},
+    "/api/conditions": [],
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/settings/notifications";
+  await settle();
+  assert.match(document.body.textContent, /Phone.*1 event/s);
+  [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Phone")).click();
+  await settle();
+  const url = document.querySelector("#notify-url");
+  assert.equal(url.placeholder, "••••••••");
+  assert.equal(url.value, "");
+  assert.match(document.body.textContent, /Stored\. Leave empty to keep it\./);
+});

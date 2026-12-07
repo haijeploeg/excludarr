@@ -146,6 +146,26 @@ See [the daemon setup and migration guide](docs/daemon.md),
 [the one-container Compose example](.examples/daemon-compose.yml).
 The separate `serve` and cron workflow remains available.
 
+## 🔔 Notifications
+
+Excludarr sends one summary per event per run through [Apprise](https://github.com/caronc/apprise/wiki),
+so Discord, Telegram, ntfy, Pushover, email, Slack, Gotify and many more work.
+Each channel picks its events: `leaving_soon`, `action_done`, `action_failed`,
+`left_queue`, `run_failed` and `list_failed`. Previews and dry runs send nothing.
+
+```yaml
+notifications:
+  phone:                                   # id: lowercase letters, digits and dashes
+    name: My phone
+    service: telegram                      # only used for help text in the web UI
+    apprise_url: ${TELEGRAM_APPRISE_URL}   # e.g. tgram://bot_token/chat_id
+    events: [leaving_soon, action_failed, run_failed]
+    enabled: true
+```
+
+`excludarr notifications test` sends a test message to every enabled channel
+(`--name phone` for one). Channels can also be managed under **Settings → Notifications**.
+
 ## 🍳 Recipes
 
 Every recipe below is a complete rule for the `rules:` list. Combine as many as you like; they
