@@ -418,3 +418,20 @@ def test_sources_only_list_proxy_has_no_feed_key(tmp_path):
         bootstrap(client, app)
         assert client.get("/api/feed-key").status_code == 404
         assert client.get("/lists/movies?apikey=None").status_code == 401
+
+
+def test_connection_check_never_sends_stored_secret_elsewhere(tmp_path, respx_mock, monkeypatch):
+    monkeypatch.setenv("OTHER_SECRET", "env-secret")
+    config = tmp_path / "excludarr.yml"
+    config.write_text(
+        "integrations:\n  radarr:\n    url: http://radarr:7878\n    api_key: stored-key\n"
+    )
+    app = create_app(config, start_runtime=False)
+    with TestClient(app) as client:
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+        for url in ("http://attacker:7878", "http://radarr:7878/${OTHER_SECRET}"):
+            response = client.post(
+                "/api/integrations/radarr/test", headers=headers, json={"url": url}
+            )
+            assert response.status_code == 422
+        assert not respx_mock.calls

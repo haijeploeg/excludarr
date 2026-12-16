@@ -6,7 +6,8 @@ PASSWORD = "a sufficiently long test password"
 
 
 def bootstrap(client, app):
-    response = client.post("/api/auth/setup", json={"password": PASSWORD})
+    code = app.state.auth.setup_code
+    response = client.post("/api/auth/setup", json={"password": PASSWORD, "code": code})
     assert response.status_code == 200
     return response.json()["csrf"]
 
@@ -17,9 +18,13 @@ def test_setup_once_auth_cookie_and_csrf(tmp_path):
         assert client.get("/api/config").status_code == 401
         assert client.get("/api/auth/status").json()["setup_required"]
         assert client.post("/api/auth/setup", json={"password": "short"}).status_code == 422
+        guess = {"password": PASSWORD, "code": "guess"}
+        assert client.post("/api/auth/setup", json=guess).status_code == 403
+        assert client.get("/api/auth/status").json()["setup_required"]
         csrf = bootstrap(client, app)
         assert client.get("/api/config").json()["revision"] == "absent"
-        assert client.post("/api/auth/setup", json={"password": PASSWORD}).status_code == 409
+        again = {"password": PASSWORD, "code": app.state.auth.setup_code}
+        assert client.post("/api/auth/setup", json=again).status_code == 409
         assert (
             client.patch("/api/config", json={"patch": {}, "revision": "absent"}).status_code == 403
         )
