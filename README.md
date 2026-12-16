@@ -73,7 +73,8 @@ excludarr preview                         # matching items, sizes and reasons
 ## 🐳 Docker
 
 The image starts the web interface by default. Open http://your-server:8989, create a password
-and set everything up in the browser; it writes `/config/excludarr.yml` for you.
+with the setup code from `docker logs` and set everything up in the browser; it writes
+`/config/excludarr.yml` for you. The container drops to `PUID:PGID` (default `1000:1000`).
 
 ```yaml
 services:
@@ -85,6 +86,9 @@ services:
       EXCLUDARR_ALLOWED_HOSTS: "localhost your-server"   # hostnames you browse to
     volumes:
       - ./config:/config               # excludarr.yml, web-auth.json, database
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
 ```
 
 Prefer cron and YAML only? Run without the web interface:

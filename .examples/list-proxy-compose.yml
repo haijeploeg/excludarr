@@ -11,6 +11,8 @@ services:
       - "8989:8989"
     volumes:
       - ./config:/config
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
   list-refresh:
     image: ghcr.io/haijeploeg/excludarr
@@ -20,4 +22,6 @@ services:
     volumes:
       - ./config:/config
       - ./list-proxy-crontab:/config/crontab:ro
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped

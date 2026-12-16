@@ -12,4 +12,6 @@ services:
     ports:
       - "8989:8989"
     stop_grace_period: 5m
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
