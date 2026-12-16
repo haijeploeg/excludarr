@@ -6,36 +6,27 @@ multi-ecosystem-groups:
   dependencies:
     schedule:
       interval: weekly
+    target-branch: develop
+    commit-message:
+      prefix: fix(deps)
 
 updates:
   - package-ecosystem: pip
     directory: /
-    target-branch: develop
     patterns: ["*"]
     multi-ecosystem-group: dependencies
     # Only bump a requirement when a new release falls outside its range; raising
     # `>=` floors adds no value for users.
     versioning-strategy: increase-if-necessary
-    commit-message:
-      prefix: fix(deps)
   - package-ecosystem: github-actions
     directory: /
-    target-branch: develop
     patterns: ["*"]
     multi-ecosystem-group: dependencies
-    commit-message:
-      prefix: fix(deps)
   - package-ecosystem: docker
     directory: /
-    target-branch: develop
     patterns: ["*"]
     multi-ecosystem-group: dependencies
-    commit-message:
-      prefix: fix(deps)
   - package-ecosystem: npm
     directory: /ui/app
-    target-branch: develop
     patterns: ["*"]
     multi-ecosystem-group: dependencies
-    commit-message:
-      prefix: fix(deps)
