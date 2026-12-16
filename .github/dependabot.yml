@@ -1,7 +1,7 @@
 version: 2
 
-# One weekly PR with every update (pip, GitHub Actions, Docker). Its fix(deps)
-# commit cuts a single patch release with all updates at once.
+# One weekly PR against develop with every update (pip, npm, GitHub Actions, Docker).
+# Its fix(deps) commit lands in the next release when develop is promoted to main.
 multi-ecosystem-groups:
   dependencies:
     schedule:
@@ -10,6 +10,7 @@ multi-ecosystem-groups:
 updates:
   - package-ecosystem: pip
     directory: /
+    target-branch: develop
     patterns: ["*"]
     multi-ecosystem-group: dependencies
     # Only bump a requirement when a new release falls outside its range; raising
@@ -19,12 +20,21 @@ updates:
       prefix: fix(deps)
   - package-ecosystem: github-actions
     directory: /
+    target-branch: develop
     patterns: ["*"]
     multi-ecosystem-group: dependencies
     commit-message:
       prefix: fix(deps)
   - package-ecosystem: docker
     directory: /
+    target-branch: develop
+    patterns: ["*"]
+    multi-ecosystem-group: dependencies
+    commit-message:
+      prefix: fix(deps)
+  - package-ecosystem: npm
+    directory: /ui/app
+    target-branch: develop
     patterns: ["*"]
     multi-ecosystem-group: dependencies
     commit-message:

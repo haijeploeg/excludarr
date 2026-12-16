@@ -65,6 +65,16 @@ Edit `docs/demo/demo.tape` to change the script and `docs/demo/excludarr.yml` fo
 
 ## Commits and releases
 
+Work lands on `develop`: open PRs (Dependabot included) against `develop`, where lint and
+tests run but nothing is released. To release, open a PR from `develop` into `main` and merge
+it with **Create a merge commit**. Never rebase-merge that PR: a merge commit keeps the
+`develop` commits unchanged on `main`, so the next release PR contains only new work and
+nothing has to be synced back.
+
+The release commit (version bump and changelog) exists only on `main`; the version in
+`pyproject.toml` on `develop` is therefore the one of the last release it was branched from,
+which is harmless. PRs into `develop` are still rebase-only (enforced by its ruleset).
+
 Releases are fully automatic. Every push to `main` runs lint and tests; when they pass,
 [python-semantic-release](https://python-semantic-release.readthedocs.io/) reads the
 [Conventional Commits](https://www.conventionalcommits.org/) since the last tag and decides the
@@ -78,8 +88,8 @@ next version:
 On a release it bumps the version in `pyproject.toml` and `src/excludarr/__init__.py`, updates
 `CHANGELOG.md`, tags `vX.Y.Z`, creates the GitHub release, publishes to PyPI (trusted
 publishing) and pushes `ghcr.io/haijeploeg/excludarr` with the `X.Y.Z`, `X.Y`, `X` and `latest`
-tags. PRs are merged with "Rebase and merge" only, so every commit in a PR lands on `main` as
-is: give each commit a conventional message.
+tags. PRs into `develop` are merged with "Rebase and merge" only, so every commit in a PR
+lands on `develop` (and later on `main`) as is: give each commit a conventional message.
 
 
 ## Daemon and scheduler
