@@ -8,12 +8,38 @@ from excludarr.clients.http import HttpClient, IntegrationError
 from excludarr.config import ConfigError, Integration, PlexIntegration, _subst
 
 
+def reject_new_env_refs(stored, draft):
+    """A browser draft may keep a stored ``${VAR}`` value but never introduce one.
+
+    Test endpoints expand the draft and send it to a draft-chosen address, so a new
+    reference would let a signed-in browser read arbitrary environment variables.
+    """
+    for key, value in draft.items():
+        if isinstance(value, str) and "${" in value and value != stored.get(key):
+            raise ConfigError("Environment references can only be set in the config file")
+
+
+def _origin(url):
+    parts = urlsplit(str(_subst({"url": url})["url"]))
+    return parts.scheme, parts.hostname, parts.port
+
+
 def check_connection(store, name, patch):
     if name not in {"radarr", "sonarr", "tautulli", "seerr", "plex"}:
         raise ConfigError("Unknown integration")
     content = store._bytes()
     raw = store._tree(content) if content is not None else {}
     stored = raw.get("integrations", {}).get(name) or {}
+    reject_new_env_refs(stored, patch)
+    secret = "token" if name == "plex" else "api_key"
+    if (
+        stored.get(secret)
+        and not patch.get(secret)
+        and patch.get("url")
+        and _origin(patch["url"]) != _origin(stored.get("url", ""))
+    ):
+        # Never send the stored credential to an address it was not saved for.
+        raise ConfigError("Enter the API key or token again to test a different address")
     candidate = _subst(dict(stored) | patch)
     try:
         cfg = (PlexIntegration if name == "plex" else Integration).model_validate(candidate)

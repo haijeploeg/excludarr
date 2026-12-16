@@ -13,11 +13,17 @@ from excludarr.config import ConfigError
 
 
 class Auth:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, setup_code: str | None = None):
         self.path = path
+        # Proves the first administrator can read the server's log or environment;
+        # without it anyone who reaches the port first could claim a fresh install.
+        self.setup_code = setup_code or secrets.token_urlsafe(16)
         self.sessions = {}
         self.failures = {}
         self.lock = RLock()
+
+    def valid_setup_code(self, code):
+        return hmac.compare_digest(code.encode(), self.setup_code.encode())
 
     def setup(self, password):
         with self.lock:

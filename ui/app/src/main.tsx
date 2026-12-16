@@ -135,6 +135,13 @@ function Auth({ session, onDone }: { session: Json; onDone: () => Promise<void> 
         <p className="help">
           {setup ? "This password protects Excludarr. You connect Radarr and Sonarr next." : "Sign in to manage your library and rules."}
         </p>
+        {setup && (
+          <label className="stack">
+            Setup code
+            <input name="code" maxLength={256} required autoComplete="off" autoCapitalize="none" spellCheck={false} />
+            <span className="help">Printed in the Excludarr log at startup (docker logs excludarr).</span>
+          </label>
+        )}
         <label className="stack">
           {setup ? "New password" : "Password"}
           <input
