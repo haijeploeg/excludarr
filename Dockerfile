@@ -21,8 +21,8 @@ ENV EXCLUDARR_CONFIG=/config/excludarr.yml
 VOLUME /config
 EXPOSE 8989
 # Every server mode (web, daemon, serve) listens on 8989; cron mode has no listener.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD \
-  [ "$CRON_MODE" = "true" ] || python -c "import socket; socket.create_connection(('127.0.0.1', 8989), 3)"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["sh", "-c", \
+  "[ \"$CRON_MODE\" = true ] || python -c \"import socket; socket.create_connection(('127.0.0.1', 8989), 3)\""]
 
 # Fallback crontab location for cron mode
 RUN mkdir -p /etc/excludarr
