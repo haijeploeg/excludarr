@@ -31,6 +31,7 @@ export function Overview({ doc, work, busy, go }: Shared) {
   const data = usePreview(doc.revision);
   const [queue, setQueue] = useState<Json[] | null>(null);
   const [activity, setActivity] = useState<Json[] | null>(null);
+  const [disk, setDisk] = useState<Json | null>(null);
   const load = (force: boolean) =>
     work(async () => {
       const [waiting, recent] = await Promise.all([api("/records/Grace queue"), api("/records/Activity")]);
@@ -40,6 +41,8 @@ export function Overview({ doc, work, busy, go }: Shared) {
     });
   useEffect(() => {
     load(false);
+    // Decorative context for the figure: never blocks or fails the page.
+    api("/storage").then(setDisk, () => {});
   }, [doc.revision]);
 
   const summary = data?.summary || {};
@@ -48,7 +51,11 @@ export function Overview({ doc, work, busy, go }: Shared) {
   const unknown = (data?.rules || []).reduce((n: number, r: Json) => n + (r.diagnostics?.unknown_count || 0), 0);
   const previewOnly = rules.filter((r) => r.preview !== false).length;
   const later = summary.estimated_after_grace_bytes || 0;
-  const total = rows.reduce((n, [, row]) => n + row.titles, 0) || 1;
+  const total = disk?.total_bytes || 0;
+  const used = total - (disk?.free_bytes || 0);
+  // What the rules free comes out of the used part.
+  const freed = Math.min(used, (summary.estimated_now_bytes || 0) + later);
+  const titleTotal = rows.reduce((n, [, row]) => n + row.titles, 0) || 1;
   // Grace-queue records carry no artwork; the preview knows the same items by key.
   const posters = new Map<string, string>();
   for (const r of data?.rules || []) for (const m of r.matches || []) if (m.poster) posters.set(m.key, m.poster);
@@ -102,6 +109,21 @@ export function Overview({ doc, work, busy, go }: Shared) {
                     </>
                   )}
                 </p>
+                {total > 0 && (
+                  <div className="storage">
+                    <div className="storage-bar" aria-hidden>
+                      <span style={{ width: `${(100 * (used - freed)) / total}%` }} />
+                      <span className="freed" style={{ width: `${(100 * freed) / total}%` }} />
+                    </div>
+                    <p>
+                      <span>{bytes(used)} used</span>
+                      {freed > 0 && <span className="freed">{bytes(freed)} your rules free</span>}
+                      <span>
+                        {bytes(total - used)} free of {bytes(total)}
+                      </span>
+                    </p>
+                  </div>
+                )}
               </>
             ) : (
               <>
@@ -139,7 +161,7 @@ export function Overview({ doc, work, busy, go }: Shared) {
                     {FREES_SPACE.has(action) ? `${bytes(row.bytes)} freed` : "No space freed"}
                   </span>
                   <span className="action-share" aria-hidden>
-                    <span style={{ width: `${(100 * row.titles) / total}%` }} />
+                    <span style={{ width: `${(100 * row.titles) / titleTotal}%` }} />
                   </span>
                   <small>{ACTIONS[action]?.help}</small>
                 </li>

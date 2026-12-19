@@ -1818,6 +1818,35 @@ dialog::backdrop {
   color: var(--ink-2);
   font-size: 14px;
 }
+/* Library disks: what stays, what the rules free, what is free already. */
+.storage {
+  max-width: 560px;
+  margin: 16px 0 20px;
+}
+.storage-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--wash-2);
+  overflow: hidden;
+}
+.storage-bar span {
+  background: var(--ink-3);
+}
+.storage-bar .freed {
+  background: var(--red);
+}
+.storage p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  font-size: 13.5px;
+}
+.storage p .freed {
+  color: var(--red-ink);
+}
 .action-share {
   height: 4px;
   margin: 12px 0 12px;

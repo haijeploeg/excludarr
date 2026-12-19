@@ -323,6 +323,18 @@ def create_app(
 
             return redact(jsonable_encoder(document))
 
+    @app.get("/api/storage")
+    def storage():
+        from excludarr.clients.http import IntegrationError
+        from excludarr.web import service
+
+        with context() as (config, _revision, _repo):
+            try:
+                return service.storage(config)
+            except (IntegrationError, KeyError, TypeError):
+                # The Overview simply leaves the storage bar out.
+                return {"total_bytes": 0, "free_bytes": 0}
+
     @app.post("/api/rules/activate")
     def activate(body: dict):
         name, revision = body.get("name"), body.get("revision")
