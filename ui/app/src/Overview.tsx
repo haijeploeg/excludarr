@@ -4,21 +4,21 @@ import { api, type Json } from "./api";
 import type { Shared } from "./types";
 import { ACTIONS, bytes, relative, when } from "./lib";
 import { Empty, Mark, Pill, Section, Toolbar, ToolButton } from "./ui";
-import { groupMatches, poster } from "./Library";
+import { groupTitles, poster } from "./Library";
 import { loadPreview, usePreview } from "./preview";
 
 const FREES_SPACE = new Set(["delete", "delete_files"]);
 
-/** One row per action: the titles it will touch, counted once by the rule that acts on them. */
+/** One row per action: each title counted once, under the rule that acts on it. */
 export function actionBreakdown(document: Json | null, rules: Json[]) {
   const rows = new Map<string, { titles: number; bytes: number }>();
-  for (const matches of groupMatches(document)) {
-    const acting = matches.find((m) => m.matched !== false && m.next_step !== "skip");
-    if (!acting) continue;
+  for (const title of groupTitles(document)) {
+    const acting = title.lead;
+    if (acting.matched === false || acting.next_step === "skip") continue;
     const action = rules.find((r) => r.name === acting.rule)?.action || "";
     const row = rows.get(action) || { titles: 0, bytes: 0 };
     row.titles++;
-    row.bytes += acting.size_bytes || 0;
+    row.bytes += title.size;
     rows.set(action, row);
   }
   return [...rows.entries()].sort((a, b) => b[1].titles - a[1].titles);
@@ -53,8 +53,8 @@ export function Overview({ doc, work, busy, go }: Shared) {
   const posters = new Map<string, string>();
   for (const r of data?.rules || []) for (const m of r.matches || []) if (m.poster) posters.set(m.key, m.poster);
   // Artwork of the largest matched titles; purely decorative, so it never blocks the figures.
-  const art = groupMatches(data)
-    .map((ms) => ({ size: ms[0].size_bytes || 0, url: ms.find((m) => m.poster)?.poster as string | undefined }))
+  const art = groupTitles(data)
+    .map((t) => ({ size: t.size, url: t.items.flat().find((m) => m.poster)?.poster as string | undefined }))
     .filter((t) => t.url)
     .sort((a, b) => b.size - a.size)
     .slice(0, 6);

@@ -8,6 +8,7 @@ import {
   ListFilter,
   RefreshCw,
   Rows3,
+  Search,
   ShieldCheck,
 } from "lucide-react";
 import { api, type Json } from "./api";
@@ -87,6 +88,53 @@ export function groupMatches(document: Json | null) {
   return [...byKey.values()];
 }
 
+/** A movie is its own title; Sonarr seasons and episodes belong to their series. */
+const titleKey = (key: string) => {
+  const [arr, , id] = key.split(":");
+  return arr === "sonarr" ? `sonarr:series:${id}` : key;
+};
+const isUnit = (m: Json) => m.media === "season" || m.media === "episode";
+const acts = (m: Json) => m.matched !== false && m.next_step !== "skip";
+
+export type Title = {
+  key: string;
+  name: string;
+  /** One entry per media item (the series, a season, an episode), each with its rule matches. */
+  items: Json[][];
+  /** The match that decides what happens to the title: the first one a rule acts on. */
+  lead: Json;
+  size: number;
+};
+
+/** One entry per movie or series, with its seasons and episodes folded in. */
+export function groupTitles(document: Json | null): Title[] {
+  const byTitle = new Map<string, Json[][]>();
+  for (const item of groupMatches(document)) {
+    const key = titleKey(item[0].key);
+    byTitle.set(key, [...(byTitle.get(key) || []), item]);
+  }
+  return [...byTitle].map(([key, found]) => {
+    const items = [...found].sort(
+      (a, b) => Number(isUnit(a[0])) - Number(isUnit(b[0])),
+    );
+    const whole = items.find((ms) => !isUnit(ms[0]));
+    const all = items.flat();
+    const sum = (media: string) =>
+      items
+        .filter((ms) => ms[0].media === media)
+        .reduce((n, ms) => n + (ms[0].size_bytes || 0), 0);
+    return {
+      key,
+      name: whole ? whole[0].title : items[0][0].title.split(" – ")[0],
+      items,
+      lead: all.find(acts) || all[0],
+      // ponytail: the series' own size, else its matched seasons, else its matched episodes,
+      // so nothing is counted twice; an episode outside a matched season is left out.
+      size: whole ? whole[0].size_bytes || 0 : sum("season") || sum("episode"),
+    };
+  });
+}
+
 export const SORTS: Record<string, string> = {
   "": "Rule order",
   title: "Title",
@@ -96,20 +144,42 @@ export const SORTS: Record<string, string> = {
 };
 
 /** Missing values sort last; mirrors `excludarr --sort` in the CLI. */
-export function sortTitles(groups: Json[][], by: string) {
-  const key: Record<string, (m: Json) => number> = {
-    size: (m) => -(m.size_bytes || 0),
-    date: (m) => (m.added ? Date.parse(m.added) : Infinity),
-    year: (m) => m.year ?? Infinity,
+export function sortTitles(titles: Title[], by: string) {
+  const key: Record<string, (t: Title) => number> = {
+    size: (t) => -t.size,
+    date: (t) => (t.lead.added ? Date.parse(t.lead.added) : Infinity),
+    year: (t) => t.lead.year ?? Infinity,
   };
   if (by === "title")
-    return [...groups].sort((a, b) =>
-      a[0].title.localeCompare(b[0].title, undefined, { sensitivity: "base" }),
+    return [...titles].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
     );
-  if (!key[by]) return groups;
+  if (!key[by]) return titles;
   // Infinity - Infinity is NaN, which sort() treats as equal.
-  return [...groups].sort((a, b) => key[by](a[0]) - key[by](b[0]));
+  return [...titles].sort((a, b) => key[by](a) - key[by](b));
 }
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** What a card covers besides the whole title: "S02", or "8 seasons, 2 episodes". */
+function unitLabel(t: Title) {
+  const units = t.items.filter((ms) => isUnit(ms[0]));
+  if (units.length === 1) return units[0][0].title.split(" – ").at(-1);
+  const count = (media: string) =>
+    units.filter((ms) => ms[0].media === media).length;
+  return [
+    count("season") && plural(count("season"), "season"),
+    count("episode") && plural(count("episode"), "episode"),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** Chips for states that cut across actions. */
+const STATES: [string, string, Tone, (m: Json) => boolean][] = [
+  ["?grace", "In grace", "amber", (m) => !!m.due_at],
+  ["?unknown", "Unknown", "grey", (m) => m.matched === false],
+];
 
 function remembered(name: string, fallback: string) {
   try {
@@ -152,7 +222,8 @@ export function Library({ doc, work, busy, go }: Shared) {
   );
   const [sort, setSort] = useState(() => remembered("excludarr.sort", ""));
   const [filter, setFilter] = useState("");
-  const [open, setOpen] = useState<Json[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<Title | null>(null);
   const refresh = (force = true) =>
     work(() => loadPreview(doc.revision, force));
   useEffect(() => {
@@ -167,31 +238,46 @@ export function Library({ doc, work, busy, go }: Shared) {
     remember("excludarr.sort", v);
   }
   const [act, setAct] = useState("");
-  const actionOf = (ms: Json[]) => ruleOf(ms[0].rule)?.action || "";
-  const byRule = useMemo(
-    () =>
-      groupMatches(data).filter(
-        (ms) => !filter || ms.some((m) => m.rule === filter),
-      ),
-    [data, filter],
-  );
-  // Chips count the title under the rule that acts on it first, like the poster chip.
+  const actionOf = (t: Title) => ruleOf(t.lead.rule)?.action || "";
+  const found = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return groupTitles(data).filter(
+      (t) =>
+        (!filter || t.items.flat().some((m) => m.rule === filter)) &&
+        (!q || t.name.toLowerCase().includes(q)),
+    );
+  }, [data, filter, query]);
+  // A title counts once, under the action of the rule that acts on it, like its poster chip.
   const chips = useMemo(() => {
     const n = new Map<string, number>();
-    for (const ms of byRule)
-      n.set(actionOf(ms), (n.get(actionOf(ms)) || 0) + 1);
+    for (const t of found) n.set(actionOf(t), (n.get(actionOf(t)) || 0) + 1);
     return [...n].sort((a, b) => b[1] - a[1]);
-  }, [byRule, rules]);
-  const shown = chips.some(([a]) => a === act) ? act : "";
-  const titles = useMemo(
-    () =>
-      sortTitles(
-        shown ? byRule.filter((ms) => actionOf(ms) === shown) : byRule,
-        sort,
-      ),
-    [byRule, shown, sort],
-  );
-  const matchCount = titles.reduce((n, ms) => n + ms.length, 0);
+  }, [found, rules]);
+  const states = STATES.map(
+    ([id, label, tone, test]) =>
+      [
+        id,
+        label,
+        tone,
+        found.filter((t) => t.items.flat().some(test)),
+      ] as const,
+  ).filter(([, , , hit]) => hit.length);
+  const shown =
+    chips.some(([a]) => a === act) || states.some(([id]) => id === act)
+      ? act
+      : "";
+  const titles = useMemo(() => {
+    const state = states.find(([id]) => id === shown);
+    return sortTitles(
+      state
+        ? state[3]
+        : shown
+          ? found.filter((t) => actionOf(t) === shown)
+          : found,
+      sort,
+    );
+  }, [found, shown, sort]);
+  const matchCount = titles.reduce((n, t) => n + t.items.flat().length, 0);
   const unknown = (data?.rules || []).reduce(
     (n: number, r: Json) => n + (r.diagnostics?.unknown_count || 0),
     0,
@@ -202,6 +288,16 @@ export function Library({ doc, work, busy, go }: Shared) {
       <Toolbar
         end={
           <>
+            <label className="tool-select">
+              <Search size={18} aria-hidden />
+              <span className="sr-only">Search titles</span>
+              <input
+                type="search"
+                placeholder="Search titles"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
             <label className="tool-select">
               <ListFilter size={18} aria-hidden />
               <span className="sr-only">Show matches for</span>
@@ -293,18 +389,14 @@ export function Library({ doc, work, busy, go }: Shared) {
                 </>
               )}
             </p>
-            {chips.length > 1 && (
-              <div
-                className="chips"
-                role="group"
-                aria-label="Show titles by action"
-              >
+            {(chips.length > 1 || states.length > 0) && (
+              <div className="chips" role="group" aria-label="Filter titles">
                 <button
                   className="chip"
                   aria-pressed={!shown}
                   onClick={() => setAct("")}
                 >
-                  All <span>{byRule.length}</span>
+                  All <span>{found.length}</span>
                 </button>
                 {chips.map(([a, n]) => (
                   <button
@@ -316,13 +408,24 @@ export function Library({ doc, work, busy, go }: Shared) {
                     {ACTIONS[a]?.label || "No action"} <span>{n}</span>
                   </button>
                 ))}
+                {states.map(([id, label, tone, hit]) => (
+                  <button
+                    key={id}
+                    className={`chip ${tone}`}
+                    aria-pressed={shown === id}
+                    onClick={() => setAct(shown === id ? "" : id)}
+                  >
+                    {label} <span>{hit.length}</span>
+                  </button>
+                ))}
               </div>
             )}
             {!titles.length ? (
               <Empty icon={Clapperboard} title="Nothing matches right now">
                 <p>
-                  Your rules found no titles. Open a rule to see which condition
-                  filters everything out.
+                  {query || filter
+                    ? "No matched title fits this search or rule. Clear them to see everything."
+                    : "Your rules found no titles. Open a rule to see which condition filters everything out."}
                 </p>
               </Empty>
             ) : view === "table" ? (
@@ -337,28 +440,31 @@ export function Library({ doc, work, busy, go }: Shared) {
                     </tr>
                   </thead>
                   <tbody>
-                    {titles.map((ms) => (
+                    {titles.map((t) => (
                       <tr
-                        key={ms[0].key}
+                        key={t.key}
                         className="media-card"
-                        onClick={() => setOpen(ms)}
+                        onClick={() => setOpen(t)}
                       >
                         <td>
-                          <button className="link" onClick={() => setOpen(ms)}>
-                            {ms[0].title}
-                          </button>
+                          <button className="link" onClick={() => setOpen(t)}>
+                            {t.name}
+                          </button>{" "}
+                          <span className="hint">{unitLabel(t)}</span>
                         </td>
                         <td>
                           <span className="pills">
-                            {ms.map((m) => (
-                              <Pill key={m.rule} tone={toneOf(m.rule)}>
-                                {m.rule}
+                            {[
+                              ...new Set(t.items.flat().map((m) => m.rule)),
+                            ].map((rule) => (
+                              <Pill key={rule} tone={toneOf(rule)}>
+                                {rule}
                               </Pill>
                             ))}
                           </span>
                         </td>
-                        <td>{stepText(ms[0], ruleOf(ms[0].rule))}</td>
-                        <td className="num">{bytes(ms[0].size_bytes)}</td>
+                        <td>{stepText(t.lead, ruleOf(t.lead.rule))}</td>
+                        <td className="num">{bytes(t.size)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -366,26 +472,24 @@ export function Library({ doc, work, busy, go }: Shared) {
               </div>
             ) : (
               <div className="poster-grid">
-                {titles.map((ms) => {
-                  const m = ms[0];
-                  const img = ms.find((x) => x.poster)?.poster;
-                  const due = ms.find((x) => x.due_at)?.due_at;
-                  const unknownMatch = ms.some((x) => x.matched === false);
-                  const unit =
-                    m.media === "season" || m.media === "episode"
-                      ? m.title.split(" – ").at(-1)
-                      : "";
+                {titles.map((t) => {
+                  const m = t.lead;
+                  const all = t.items.flat();
+                  const img = all.find((x) => x.poster)?.poster;
+                  const due = all.find((x) => x.due_at)?.due_at;
+                  const unknownMatch = all.some((x) => x.matched === false);
+                  const unit = unitLabel(t);
                   return (
                     <button
                       className="media-card"
-                      key={m.key}
-                      onClick={() => setOpen(ms)}
+                      key={t.key}
+                      onClick={() => setOpen(t)}
                     >
                       <span className="poster">
                         {img ? (
                           <img src={poster(img)} alt="" loading="lazy" />
                         ) : (
-                          <span className="poster-empty">{m.title}</span>
+                          <span className="poster-empty">{t.name}</span>
                         )}
                         <span className={`poster-chip ${toneOf(m.rule)}`}>
                           {ACTIONS[ruleOf(m.rule)?.action]?.label ||
@@ -399,13 +503,15 @@ export function Library({ doc, work, busy, go }: Shared) {
                         {unit && <span className="unit">{unit}</span>}
                       </span>
                       <span className="card-body">
-                        <strong>{m.title}</strong>
+                        <strong>{t.name}</strong>
                         <span className="meta">
-                          <span>{bytes(m.size_bytes)}</span>
-                          <span>{m.media}</span>
+                          <span>{bytes(t.size)}</span>
+                          <span>
+                            {t.key.startsWith("sonarr") ? "series" : "movie"}
+                          </span>
                         </span>
                         <span className="rules-line">
-                          {ms.map((x) => x.rule).join(", ")}
+                          {[...new Set(all.map((x) => x.rule))].join(", ")}
                         </span>
                       </span>
                     </button>
@@ -419,22 +525,26 @@ export function Library({ doc, work, busy, go }: Shared) {
       <Modal
         open={!!open}
         onClose={() => setOpen(null)}
-        title={open?.[0].title}
+        title={open?.name}
         wide
       >
         {open && (
           <div className="details">
-            {open.find((x) => x.poster) ? (
+            {open.items.flat().find((x) => x.poster) ? (
               <img
                 className="details-poster"
-                src={poster(open.find((x) => x.poster)!.poster, "w500")}
+                src={poster(
+                  open.items.flat().find((x) => x.poster)!.poster,
+                  "w500",
+                )}
                 alt=""
               />
             ) : null}
             <div>
               <p className="meta">
-                {open[0].media} · {bytes(open[0].size_bytes)}
-                {links(open[0]).map(([label, href]) => (
+                {open.key.startsWith("sonarr") ? "series" : "movie"} ·{" "}
+                {bytes(open.size)}
+                {links(open.items[0][0]).map(([label, href]) => (
                   <a key={label} href={href} target="_blank" rel="noreferrer">
                     {label} <ExternalLink size={13} aria-hidden />
                   </a>
@@ -446,10 +556,11 @@ export function Library({ doc, work, busy, go }: Shared) {
                   disabled={busy}
                   onClick={() =>
                     work(async () => {
+                      // The title's own key: the engine skips a series' seasons and episodes too.
                       await api("/exceptions/add", {
                         rule: "*",
-                        item_key: open[0].key,
-                        title: open[0].title,
+                        item_key: open.key,
+                        title: open.name,
                       });
                       setOpen(null);
                       await loadPreview(doc.revision, true);
@@ -463,27 +574,38 @@ export function Library({ doc, work, busy, go }: Shared) {
                   Exceptions page.
                 </span>
               </div>
-              {open.map((m) => (
-                <article className="match" key={m.rule}>
-                  <header>
-                    <button
-                      className="link"
-                      onClick={() => go(`rules/${encodeURIComponent(m.rule)}`)}
-                    >
-                      {m.rule}
-                    </button>
-                    <Pill tone={toneOf(m.rule)}>{m.action}</Pill>
-                  </header>
-                  <p className="step">
-                    {stepText(m, ruleOf(m.rule))}
-                    {m.due_at &&
-                      ` · due ${when(m.due_at)} (${relative(m.due_at)})`}
-                  </p>
-                  <Evidence
-                    items={m.evidence || []}
-                    unknown={m.matched === false}
-                  />
-                </article>
+              {open.items.map((ms) => (
+                <section key={ms[0].key}>
+                  {open.items.length > 1 && (
+                    <h3 className="match-item">
+                      {ms[0].title} <small>{bytes(ms[0].size_bytes)}</small>
+                    </h3>
+                  )}
+                  {ms.map((m) => (
+                    <article className="match" key={m.rule}>
+                      <header>
+                        <button
+                          className="link"
+                          onClick={() =>
+                            go(`rules/${encodeURIComponent(m.rule)}`)
+                          }
+                        >
+                          {m.rule}
+                        </button>
+                        <Pill tone={toneOf(m.rule)}>{m.action}</Pill>
+                      </header>
+                      <p className="step">
+                        {stepText(m, ruleOf(m.rule))}
+                        {m.due_at &&
+                          ` · due ${when(m.due_at)} (${relative(m.due_at)})`}
+                      </p>
+                      <Evidence
+                        items={m.evidence || []}
+                        unknown={m.matched === false}
+                      />
+                    </article>
+                  ))}
+                </section>
               ))}
             </div>
           </div>
