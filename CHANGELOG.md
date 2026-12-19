@@ -2,6 +2,57 @@
 
 <!-- version list -->
 
+## v3.0.0 (2026-12-19)
+
+### Build System
+
+- **docker**: Hash-pin the build backend in its own stage
+  ([`925ce9e`](https://github.com/haijeploeg/excludarr/commit/925ce9ec2e44169d6be1d31820b0374561e2a194))
+
+### Documentation
+
+- Describe the new design system and drop the Plex caveat
+  ([`6a135a5`](https://github.com/haijeploeg/excludarr/commit/6a135a5cb2e68671fd77ae8556c9b61b5d0c500d))
+
+- Lead the README with the web interface
+  ([`5f3b9da`](https://github.com/haijeploeg/excludarr/commit/5f3b9da63c5e6921a606b24dbe1dd703203fb8f5))
+
+- Show the web interface in the README
+  ([`3ae8558`](https://github.com/haijeploeg/excludarr/commit/3ae8558b14296780bf083dfc288716107cf70fcf))
+
+### Features
+
+- Change the default port to 8484
+  ([`30b51d1`](https://github.com/haijeploeg/excludarr/commit/30b51d1fb5eff28b67d5150e1f5f15b24862ef19))
+
+- **web**: Add a stats page with freed space over time
+  ([`4f5ca62`](https://github.com/haijeploeg/excludarr/commit/4f5ca62b8a54f7b236ade973625488eddadf8eb3))
+
+- **web**: Add an overview page and restyle the interface
+  ([`35a9e70`](https://github.com/haijeploeg/excludarr/commit/35a9e70d801ffc9710fb011fe67afcf33d378676))
+
+- **web**: Group seasons per series and add search to the library
+  ([`2ebd127`](https://github.com/haijeploeg/excludarr/commit/2ebd1271e30f7474f02d40451b45e1c17972fff4))
+
+- **web**: Manage schedules in settings and show upcoming runs
+  ([`33819f2`](https://github.com/haijeploeg/excludarr/commit/33819f2d9f2079157b0bf0fc30ca1e41db3ba3ca))
+
+- **web**: Select several library titles and add exceptions at once
+  ([`b63a571`](https://github.com/haijeploeg/excludarr/commit/b63a571dd572d1c4fcd76cd86ef1a16379cc53c1))
+
+- **web**: Show library disk usage on the overview
+  ([`a69f2a9`](https://github.com/haijeploeg/excludarr/commit/a69f2a92f4d15e736780034d2faba1f65da5f230))
+
+- **web**: Show streaming services per title in the library
+  ([`746c4f4`](https://github.com/haijeploeg/excludarr/commit/746c4f4166606f031234684ed40c05bd8d5ca6a8))
+
+- **web**: Show streaming then and now in activity and bring titles back
+  ([`11db7a3`](https://github.com/haijeploeg/excludarr/commit/11db7a3a21590189956052ec9f8fb76478d740fd))
+
+- **web**: Show titles an exception protects in the library
+  ([`342d5cc`](https://github.com/haijeploeg/excludarr/commit/342d5ccdccbbb35f393dc6550afcfaa4e0de6cfa))
+
+
 ## v2.11.2 (2026-12-19)
 
 ### Bug Fixes
