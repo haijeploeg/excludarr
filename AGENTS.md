@@ -11,7 +11,7 @@ Excludarr v2 is a Typer CLI rule engine for Radarr (movies) and Sonarr (series).
 - v2 is a breaking rewrite (src layout, hatchling, version 2.0.0) of the v1 poetry/pyarr code. v1 history: the canonical v1 source was `github.com/excludarr/excludarr` (remote `org`); `origin/v2` is an abandoned Django rewrite.
 - Start new work in the normal project checkout on a new branch based on the latest `origin/develop`. Do not create worktrees unless the user explicitly requests one.
 - Never commit unprompted (user rule). Never add AI attribution (Co-Authored-By, "Generated with") to commits or PRs.
-- `develop` is the integration branch: PRs (including Dependabot) target `develop`; a release happens only when a `develop` → `main` PR is merged with a merge commit (never rebase-merge that PR).
+- `develop` is the integration branch: PRs (including Renovate, config in `renovate.json`) target `develop`; a release happens only when a `develop` → `main` PR is merged with a merge commit (never rebase-merge that PR).
 - Releases are automatic on `main`: `.github/workflows/ci.yml` runs lint + tests, then python-semantic-release (config in `pyproject.toml`) versions from Conventional Commits and publishes to PyPI (trusted publishing) and `ghcr.io/haijeploeg/excludarr`. PRs merge via rebase only, so every commit message must be conventional.
 
 ## Commands
@@ -35,4 +35,5 @@ docker build -t excludarr:dev . && docker run --rm excludarr:dev --version
 - `scheduling.py` / `jobs.py`: five-field cron and timezone/DST policies, deterministic due-job ordering/coalescing. `daemon.py`: one serial worker plus HTTP/heartbeat lifecycle. `execution.py` / `locking.py`: shared native SQLite-file mutation/singleton locks.
 - `storage/`: SQLAlchemy models and `repo.py` (queue, exceptions, history, cache, known rating keys); alembic migrations in `storage/migrations` ship in the wheel.
 - Docker: `entrypoint.sh` runs `excludarr web --host 0.0.0.0 --port 8989` without arguments (allowed browser hosts via `EXCLUDARR_ALLOWED_HOSTS`; first-run setup needs the logged setup code or `EXCLUDARR_SETUP_CODE`) as `PUID:PGID` (default 1000, dropped with su-exec; cron mode stays root), `excludarr "$@"` otherwise, or `crond -f` with `/config/crontab` when `CRON_MODE=true`. Config is `/config/excludarr.yml`; no env-to-YAML generation.
+- Dependencies: `requirements.lock` (hashed, used by the Docker image) is generated from `pyproject.toml`; after changing dependencies run `uv pip compile pyproject.toml --universal --generate-hashes --output-file=requirements.lock` (CI fails when it is stale).
 - Open item: the Plex Leaving Soon collection request shape is unverified against a real server.
