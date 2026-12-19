@@ -287,6 +287,69 @@ test("library loads automatically and shows a title once with all matching rules
   assert.equal(document.querySelectorAll(".media-card").length, 1);
 });
 
+test("library folds seasons into their series, filters by state and searches by title", async (t) => {
+  const unit = (key, title, media, rule, extra = {}) => ({
+    key, title, media, rule, size_bytes: 100, evidence: [], next_step: "preview", ...extra,
+  });
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: {
+        rules: [
+          { name: "Old seasons", action: "unmonitor" },
+          { name: "Streaming", action: "delete_files" },
+        ],
+      },
+      secrets: {},
+    },
+    "/api/runtime": {},
+    "/api/preview": {
+      rules: [
+        {
+          name: "Old seasons",
+          matches: [
+            unit("sonarr:season:7:1", "Thrones – S01", "season", "Old seasons"),
+            unit("sonarr:season:7:2", "Thrones – S02", "season", "Old seasons", { matched: false }),
+          ],
+        },
+        { name: "Streaming", matches: [unit("radarr:movie:1", "Matrix (1999)", "movie", "Streaming")] },
+      ],
+      summary: {},
+    },
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/library";
+  await settle();
+  const cards = () => [...document.querySelectorAll(".media-card")].map((c) => c.textContent);
+  assert.equal(cards().length, 2);
+  assert.match(cards()[0], /Unmonitor.*2 seasons.*Thrones200 Bseries/);
+  assert.match(document.querySelector(".stats").textContent, /2 titles · 3 rule matches/);
+  const chip = (label) =>
+    [...document.querySelectorAll("button.chip")].find((b) => b.textContent.startsWith(label));
+  assert.equal(chip("Unknown").textContent, "Unknown 1");
+  chip("Unknown").click();
+  await settle();
+  assert.equal(cards().length, 1);
+  chip("All").click();
+  const search = document.querySelector('input[type="search"]');
+  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(search, "matr");
+  search.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  await settle();
+  assert.equal(cards().length, 1);
+  assert.match(cards()[0], /Matrix/);
+  // The details list each season under the series, and the exception covers the whole title.
+  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(search, "");
+  search.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  await settle();
+  document.querySelector(".media-card").click();
+  await settle();
+  assert.deepEqual(
+    [...document.querySelectorAll(".match-item")].map((h) => h.textContent),
+    ["Thrones – S01 100 B", "Thrones – S02 100 B"],
+  );
+});
+
 test("library sorts titles by the chosen order and remembers it", async (t) => {
   const movie = (id, title, size_bytes, year, added) => ({
     key: `radarr:movie:${id}`, title, size_bytes, year, added, rule: "Movies",
