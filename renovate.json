@@ -13,7 +13,7 @@
   "minimumReleaseAge": "7 days",
   "rangeStrategy": "replace",
   "lockFileMaintenance": { "enabled": true },
-  "pip-compile": { "managerFilePatterns": ["/^requirements\\.lock$/"] },
+  "pip-compile": { "managerFilePatterns": ["/^(build-)?requirements\\.lock$/"] },
   "packageRules": [
     {
       "description": "One weekly PR with every update; its fix(deps) commit ships in the next release.",
