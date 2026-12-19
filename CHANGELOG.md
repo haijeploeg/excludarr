@@ -2,6 +2,28 @@
 
 <!-- version list -->
 
+## v2.11.1 (2026-12-19)
+
+### Bug Fixes
+
+- **docker**: Drop root, add a health check and keep the cron env file private
+  ([`34ea932`](https://github.com/haijeploeg/excludarr/commit/34ea9320939b0cedbbbe69354bd21a221a4acfe5))
+
+- **docker**: Write the health check in exec form
+  ([`ad94d6a`](https://github.com/haijeploeg/excludarr/commit/ad94d6a7f705022d6ecf79bed5166d95b06d4009))
+
+- **web**: Require a setup code and keep stored secrets out of connection tests
+  ([`4ea1077`](https://github.com/haijeploeg/excludarr/commit/4ea1077a95ad5cc87575793ff6ef3d5a880e4152))
+
+### Continuous Integration
+
+- Integrate on develop and release from develop to main merges
+  ([`5becc87`](https://github.com/haijeploeg/excludarr/commit/5becc87469ac1219b43b7e0f9965f68d1cdd4a8f))
+
+- Set Dependabot target branch and commit prefix on the group
+  ([`1082181`](https://github.com/haijeploeg/excludarr/commit/108218113b259e385fc9f7e96f42613720a628fa))
+
+
 ## v2.11.0 (2026-12-07)
 
 ### Bug Fixes
