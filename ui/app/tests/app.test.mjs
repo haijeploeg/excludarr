@@ -350,6 +350,64 @@ test("library folds seasons into their series, filters by state and searches by 
   );
 });
 
+test("library shows the streaming services of a title as neutral pills", async (t) => {
+  const unit = (key, title, media, providers) => ({
+    key, title, media, rule: "Streaming", size_bytes: 100, next_step: "preview",
+    evidence: [
+      { condition: "added", result: true, observed: { added: "2020-01-01T00:00:00+00:00" } },
+      ...(providers
+        ? [{
+            condition: "streaming",
+            result: true,
+            observed: {
+              matched_offers: providers.map((provider, i) => ({
+                provider_id: i, type: "FLATRATE", quality: "HD", ...(provider && { provider }),
+              })),
+            },
+          }]
+        : []),
+    ],
+  });
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: { rules: [{ name: "Streaming", action: "delete_files" }] },
+      secrets: {},
+    },
+    "/api/runtime": {},
+    "/api/preview": {
+      rules: [
+        {
+          name: "Streaming",
+          matches: [
+            unit("sonarr:season:7:1", "Thrones – S01", "season", ["Netflix", "disney Plus"]),
+            unit("sonarr:season:7:2", "Thrones – S02", "season", ["Netflix", "Apple TV", null]),
+            unit("radarr:movie:1", "Matrix (1999)", "movie", ["Netflix", "Max", "Hulu", "Apple TV", "Videoland"]),
+            unit("radarr:movie:2", "Solaris (1972)", "movie"),
+          ],
+        },
+      ],
+      summary: {},
+    },
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/library";
+  await settle();
+  const pills = (root) => [...root.querySelectorAll(".pill.provider")].map((p) => p.textContent);
+  const card = (name) =>
+    [...document.querySelectorAll(".media-card")].find((c) => c.textContent.includes(name));
+  // Seasons merge into the series: deduplicated, sorted without regard to case, nameless offers left out.
+  assert.deepEqual(pills(card("Thrones")), ["Apple TV", "disney Plus", "Netflix"]);
+  assert.deepEqual(pills(card("Matrix")), ["Apple TV", "Hulu", "Max", "+2Netflix, Videoland"]);
+  const more = card("Matrix").querySelector(".pill.provider[title]");
+  assert.equal(more.title, "Apple TV, Hulu, Max, Netflix, Videoland");
+  assert.equal(more.querySelector(".sr-only").textContent, "Netflix, Videoland");
+  assert.equal(card("Solaris").querySelector(".providers"), null);
+  // Providers carry no action tone.
+  assert.equal(document.querySelector(".pill.provider").className, "pill provider");
+});
+
 test("library sorts titles by the chosen order and remembers it", async (t) => {
   const movie = (id, title, size_bytes, year, added) => ({
     key: `radarr:movie:${id}`, title, size_bytes, year, added, rule: "Movies",
