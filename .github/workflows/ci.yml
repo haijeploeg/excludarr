@@ -21,11 +21,12 @@ jobs:
       - run: pip install -e '.[dev]'
       - run: ruff format --check src tests
       - run: ruff check src tests
-      # The image installs from requirements.lock; fail when it no longer matches pyproject.toml.
+      # The image installs from the lock files; fail when they no longer match their sources.
       - run: |
           pip install uv
           uv pip compile pyproject.toml --universal --python-version=3.12 --generate-hashes -q --output-file=requirements.lock
-          git diff --exit-code requirements.lock
+          uv pip compile build-requirements.in --universal --python-version=3.12 --generate-hashes -q --output-file=build-requirements.lock
+          git diff --exit-code requirements.lock build-requirements.lock
       - uses: hadolint/hadolint-action@v3.5.0
         with:
           dockerfile: Dockerfile
