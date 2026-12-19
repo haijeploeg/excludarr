@@ -6,6 +6,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
+from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -47,6 +48,11 @@ class PasswordChange(BaseModel):
 class ConfigUpdate(BaseModel):
     revision: str = Field(max_length=64)
     patch: dict
+
+
+class ScheduleQuery(BaseModel):
+    schedules: list[Annotated[str, Field(max_length=200)]] = Field(max_length=200)
+    timezone: str | None = Field(default=None, max_length=64)
 
 
 def create_app(
@@ -274,6 +280,25 @@ def create_app(
     @app.get("/api/runtime")
     def runtime_status():
         return runtime.status()
+
+    @app.post("/api/schedule/next")
+    def schedule_next(body: ScheduleQuery):
+        from excludarr.scheduling import next_occurrence
+
+        saved = store.read().data.get("scheduler") or {}
+        timezone = body.timezone or saved.get("timezone") or "UTC"
+
+        def upcoming(cron):
+            try:
+                runs, at = [], datetime.now(UTC)
+                for _ in range(3):
+                    at = next_occurrence(cron, at, timezone)
+                    runs.append(at.isoformat())
+            except (ValueError, KeyError, OSError):  # bad cron, or an unknown/odd zone name
+                return None
+            return runs
+
+        return {"next": {cron: upcoming(cron) for cron in body.schedules}}
 
     @app.get("/api/conditions")
     def conditions():

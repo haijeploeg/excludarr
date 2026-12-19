@@ -668,3 +668,71 @@ test("overview is the landing page and sums up what the rules will do", async (t
   assert.equal(document.querySelectorAll(".media-card").length, 3);
   assert.equal(calls.filter((c) => c.url === "/api/preview").length, 1);
 });
+
+test("schedule settings list every rule and list in plain words with the next run", async (t) => {
+  const rule = (name, schedule, extra = {}) => ({ name, target: "radarr", action: "unmonitor", when: { monitored: true }, schedule, ...extra });
+  const list = { target: "radarr", sources: ["popular"], schedule: "0 3 * * *" };
+  const { dom, document, calls, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: {
+        scheduler: { timezone: "Europe/Amsterdam" },
+        rules: [
+          rule("Mondays", "30 4 * * 1"),
+          rule("Often", "*/15 * * * *", { enabled: false }),
+          rule("Hourly", "5 * * * *"),
+          rule("Six hourly", "0 */6 * * *"),
+          rule("Monthly", "0 6 1 * *"),
+          rule("Odd", "*/7 * * * *"),
+          rule("Manual"),
+        ],
+        list_proxy: { sources: { popular: { type: "stevenlu" } }, lists: { movies: list } },
+      },
+      secrets: {},
+    },
+    "/api/runtime": { running: false },
+    "/api/schedule/next": {
+      next: { "30 4 * * 1": ["2031-01-06T03:30:00+00:00", "2031-01-13T03:30:00+00:00", "2031-01-20T03:30:00+00:00"], "*/7 * * * *": null },
+    },
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/settings/schedule";
+  await settle();
+  await settle();
+  assert.equal(document.querySelector("#timezone").value, "Europe/Amsterdam");
+  assert.match(document.body.textContent, /The scheduler is not running/);
+  const rows = Object.fromEntries(
+    [...document.querySelectorAll(".table-wrap tbody tr")].map((tr) => [
+      tr.cells[0].textContent.trim(),
+      [...tr.cells].slice(1, 4).map((td) => td.textContent),
+    ]),
+  );
+  assert.equal(rows.Mondays[0], "Rule");
+  assert.equal(rows.Mondays[1], "Runs every Monday at 04:30.");
+  assert.match(rows.Mondays[2], /2031.*\(in \d+ days\)/);
+  assert.equal(rows["Often Paused"][1], "Runs every 15 minutes.");
+  assert.equal(rows.Hourly[1], "Runs every hour at minute 5.");
+  assert.equal(rows["Six hourly"][1], "Runs every 6 hours.");
+  assert.equal(rows.Monthly[1], "Runs on day 1 of every month at 06:00.");
+  assert.deepEqual(rows.Odd.slice(1), ["Runs on the cron schedule */7 * * * *.", "Not a valid schedule"]);
+  assert.deepEqual(rows.Manual, ["Rule", "No schedule", "—"]);
+  assert.deepEqual(rows.movies.slice(0, 2), ["List", "Runs every day at 03:00."]);
+  const asked = JSON.parse(calls.findLast((c) => c.url === "/api/schedule/next").options.body);
+  assert.equal(asked.timezone, "Europe/Amsterdam");
+  assert.equal(asked.schedules.length, 7);
+  // Editing a list saves the same patch shape as the list editor.
+  document.querySelector('[aria-label="Edit schedule of movies"]').click();
+  await settle();
+  document
+    .querySelector("#schedule-form")
+    .dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
+  await settle();
+  const saved = calls.findLast((c) => c.url === "/api/config" && c.options.method === "PATCH");
+  assert.deepEqual(JSON.parse(saved.options.body).patch, { list_proxy: { lists: { movies: list }, sources: {} } });
+  // General keeps only the password form.
+  dom.window.location.hash = "#/settings/general";
+  await settle();
+  assert.equal(document.querySelector("#timezone"), null);
+  assert.ok(document.querySelector("#pw-current"));
+});
