@@ -287,6 +287,64 @@ test("library loads automatically and shows a title once with all matching rules
   assert.equal(document.querySelectorAll(".media-card").length, 1);
 });
 
+test("library lists protected titles only under the Protected chip and removes the exception", async (t) => {
+  const movie = (id, title, extra = {}) => ({
+    key: `radarr:movie:${id}`, title, media: "movie", rule: "Streaming", size_bytes: 100,
+    action: "Delete files and disable monitoring", evidence: [], next_step: "execute", ...extra,
+  });
+  const { dom, document, calls, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: { rules: [{ name: "Streaming", action: "delete_files", preview: false }] },
+      secrets: {},
+    },
+    "/api/runtime": {},
+    "/api/preview": {
+      rules: [
+        {
+          name: "Streaming",
+          matches: [
+            movie(1, "Matrix (1999)"),
+            movie(2, "Heat (1995)", {
+              next_step: "protected",
+              exceptions: [{ rule: "*", item_key: "radarr:movie:2" }],
+            }),
+          ],
+        },
+      ],
+      summary: { unique_titles: 1 },
+    },
+    "/api/exceptions/remove": { ok: true },
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/library";
+  await settle();
+  const cards = () => [...document.querySelectorAll(".media-card")].map((c) => c.textContent);
+  const chip = (label) =>
+    [...document.querySelectorAll("button.chip")].find((b) => b.textContent.startsWith(label));
+  assert.equal(cards().length, 1);
+  assert.match(cards()[0], /Delete files.*Matrix/);
+  assert.match(document.querySelector(".stats").textContent, /1 title · 1 rule match /);
+  assert.equal(chip("All").textContent, "All 1");
+  assert.equal(chip("Protected").textContent, "Protected 1");
+  chip("Protected").click();
+  await settle();
+  assert.equal(cards().length, 1);
+  assert.match(cards()[0], /Protected.*Heat/);
+  assert.doesNotMatch(cards()[0], /Delete files/);
+  document.querySelector(".media-card").click();
+  await settle();
+  const buttons = () => [...document.querySelectorAll("dialog button, .details button")];
+  assert.match(document.querySelector(".details .step").textContent, /Protected by an exception/);
+  assert.ok(!buttons().some((b) => /Add exception/.test(b.textContent)));
+  buttons().find((b) => /Remove exception/.test(b.textContent)).click();
+  await settle();
+  const removal = calls.find((c) => c.url === "/api/exceptions/remove");
+  assert.deepEqual(JSON.parse(removal.options.body), { rule: "*", item_key: "radarr:movie:2" });
+  assert.equal(calls.filter((c) => c.url === "/api/preview").length, 2);
+});
+
 test("library folds seasons into their series, filters by state and searches by title", async (t) => {
   const unit = (key, title, media, rule, extra = {}) => ({
     key, title, media, rule, size_bytes: 100, evidence: [], next_step: "preview", ...extra,

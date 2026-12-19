@@ -47,6 +47,9 @@ class RuleReport:
     unknown_breakdown: Counter[str] = field(default_factory=Counter)
     skipped: set[str] = field(default_factory=set)
     declined: set[str] = field(default_factory=set)
+    # Preview only: items the rule would match but an exception protects. Kept apart from
+    # `matches` so nothing that plans, queues, executes or counts can ever reach them.
+    protected: list[Match] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -83,20 +86,23 @@ def evaluate_rule(
     skip_keys: set[str],
     progress: Callable[[str, int, int | None], None] = lambda message, done, total: None,
     diagnostics: bool = False,
+    report_protected: bool = False,
 ) -> RuleReport:
     children = rule.when.children if isinstance(rule.when, (All, Any_)) else [rule.when]
     labels = [describe(c) for c in children]
     counts = {label: [0, 0] for label in labels}
-    skip = skip_keys | ctx.repo.exceptions_for(rule.name)
-    matches, unknown = [], set()
+    exceptions = ctx.repo.exceptions_for(rule.name)
+    matches, protected, unknown = [], [], set()
     unknown_breakdown: Counter[str] = Counter()
     for done, item in enumerate(items):
         progress(f"Evaluating {rule.name}", done, len(items))
-        season_key = f"sonarr:season:{item.arr_id}:{item.season}"
+        keys = {item.key, _series_key(item.key)}
+        if item.kind == "episode":
+            keys.add(f"sonarr:season:{item.arr_id}:{item.season}")
+        excepted = bool(keys & exceptions)
         if (
-            item.key in skip
-            or _series_key(item.key) in skip
-            or (item.kind == "episode" and season_key in skip)
+            keys & skip_keys
+            or (excepted and not report_protected)
             # An empty season/episode has nothing to free: never a delete match.
             or (
                 rule.action in REMOVING and item.kind in ("season", "episode") and not item.has_file
@@ -111,7 +117,7 @@ def evaluate_rule(
             evaluate(c, item, ctx, unknown_reasons=causes, evidence=proof)
             for c, proof in zip(children, proofs, strict=True)
         ]
-        for label, v in zip(labels, values, strict=True):
+        for label, v in zip(labels, values, strict=True) if not excepted else ():
             counts[label][0] += v is True
             counts[label][1] += v is None
         result = _combine(rule.when, values)
@@ -131,8 +137,11 @@ def evaluate_rule(
                 if isinstance(rule.when, Any_)
                 else [entry for entries in proofs for entry in entries]
             )
-            matches.append(Match(rule, item, reasons, evidence=proof))
-        elif result is None:
+            if excepted:
+                protected.append(Match(rule, item, reasons, next_step="protected", evidence=proof))
+            else:
+                matches.append(Match(rule, item, reasons, evidence=proof))
+        elif result is None and not excepted:
             unknown.add(item.key)
             if causes:
                 unknown_breakdown[" + ".join(sorted(causes))] += 1
@@ -143,6 +152,7 @@ def evaluate_rule(
         {k: (t, u) for k, (t, u) in counts.items()},
         unknown=unknown,
         unknown_breakdown=unknown_breakdown,
+        protected=protected,
     )
 
 
@@ -180,6 +190,7 @@ def run(
     *,
     dry_run: bool,
     diagnostics: bool = False,
+    include_protected: bool = False,
     on_report: Callable[[RuleReport], None] | None = None,
     rule_filter: str | None = None,
     target_filter: str | None = None,
@@ -301,7 +312,14 @@ def run(
             ctx.prefetch_streaming(items, progress=progress)
             prefetched.add((rule.target, rule.level))
         report = evaluate_rule(
-            rule, items, ctx, removed, progress=progress, diagnostics=diagnostics
+            rule,
+            items,
+            ctx,
+            removed,
+            progress=progress,
+            diagnostics=diagnostics,
+            # Never in a real run: excepted items are not even evaluated there.
+            report_protected=dry_run and include_protected,
         )
         report.warnings.extend(preflight_warnings)
         preflight_warnings.clear()

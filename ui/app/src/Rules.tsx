@@ -149,7 +149,10 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
     history.replaceState(null, "", `#/rules/${encodeURIComponent(next.name)}`);
   }
   const report = preview?.rules?.find((r: Json) => r.name === draft.name);
-  const titles = groupMatches(preview ? { rules: [report].filter(Boolean) } : null);
+  // Matches an exception protects are a Library concern: the rule would not act on them.
+  const titles = groupMatches(preview ? { rules: [report].filter(Boolean) } : null).filter(
+    (ms) => ms[0].next_step !== "protected",
+  );
   const [statusLabel, statusTone] = status(draft);
   const grace = splitDuration(draft.grace_period);
   return (
