@@ -162,6 +162,8 @@ components:
 
 ## Overview
 
+> **Revision in progress (media-first restyle).** The shell moved from the flat *arr charcoal to a deeper, media-server look: near-black grounds (`#0a0a0d` chrome, `#101014` page, `#19191f` panels), 12px panel and poster radii, 8px controls, fully rounded pills, translucent blurred header and toolbar, a 232px sidebar with rounded items and a brand-tinted current item, tables inside panels, and section headings at weight 650. Posters lead the Library: the action is named in a chip on the artwork, lift-and-scale on hover, no coloured status bar or legend. The Overview opens with a billboard panel (soft neutral glow, artwork of the largest matched titles fading in from the right). There is no brand hue: the accent is the ink itself (`#f4f4f7` on `#0a0a0d`), so primary buttons are white, the current sidebar item is a neutral wash, and links are told apart by their underline. All colour on screen comes from the artwork and the action tones (red, amber, green, blue, violet), each with one meaning. The mark is an X of two round-capped strokes, one solid and one at 40%: the title crossed off. The favicon sets it on a dark tile so it survives light browser chrome. Every colour outside the token block is a token (washes, scrims, shades), spacing sits on a 4px scale, and no label is uppercase or tracked. Token values and component notes below that contradict this note are stale until the system is re-documented after the look is approved.
+
 **Creative North Star: "The Readable Arr"**
 
 Excludarr looks like it shipped in the same box as Sonarr v5, Radarr, Maintainerr and Seerr: near-neutral dark grounds stepped in small tonal increments, a black-edged header, a left sidebar with a brand bar on the active item, an icon-over-label toolbar, and poster cards carrying a coloured status bar. An admin who lives in those tools should feel at home before reading a word. The one place it departs from the family is the thing it exists for: a rule is a sentence, not a form. Conditions render as English phrases with fill-in blanks, and the whole rule reads back as one paragraph.
@@ -217,7 +219,8 @@ A charcoal ladder with one violet voice and a small, strictly semantic action pa
 **Character:** The arr family's native system sans, used plainly. Headings are large but regular weight; emphasis comes from semibold titles and the highlighted phrases, not from a display face.
 
 ### Hierarchy
-- **Display** (400, 26px): the setup page heading, the largest type in the product.
+- **Figure** (750, 44 to 68px fluid, tabular numerals, tight tracking): the single reclaimable-space number on the Overview billboard, the largest type in the product; its unit label follows at headline size in soft ink. One per page.
+- **Display** (400, 26px): the setup page heading.
 - **Headline** (400, 21px): section headings, underlined by a 1px line; modal titles sit just below at 20px/500 and empty-state titles at 20px/500.
 - **Title** (600, 17px): side-panel headings; rule names (16.5px), poster titles (15px/600, 1.3 line height) and connection names (18px) are its siblings.
 - **Body** (400, 15px, 1.5): everything else; rule sentences open up to 1.75 line height. Empty-state prose caps at 46ch.
@@ -294,7 +297,7 @@ Small, plain corners. Controls (buttons, inputs, segmented controls, poster card
 - **Segmented control:** joined buttons on the well colour, 1px line dividers, the checked option filled violet.
 
 ### Navigation
-- **Sidebar:** 46px items, 20px icon and label, soft ink; hover lifts to ink on a 3% white wash. The active item gets a 3px violet left bar, pale violet text and a slightly lighter ground. Sub-items indent to align with the parent's label.
+- **Sidebar:** 46px items, 20px icon and label, soft ink; a count (Library titles, Grace queue, Exceptions) sits right-aligned as a 20px well-coloured tag and is hidden at zero; hover lifts to ink on a 3% white wash. The active item gets a 3px violet left bar, pale violet text and a slightly lighter ground. Sub-items indent to align with the parent's label.
 - **Header:** logo disc and 19px wordmark left; runtime status (toned dot with a 3px halo) and sign-out right.
 
 ### Modal

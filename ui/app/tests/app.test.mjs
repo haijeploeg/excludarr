@@ -272,6 +272,7 @@ test("library loads automatically and shows a title once with all matching rules
     },
   });
   t.after(() => dom.window.close());
+  dom.window.location.hash = "#/library";
   await settle();
   assert.equal(calls.filter((c) => c.url === "/api/preview").length, 1);
   assert.equal(document.querySelectorAll(".media-card").length, 1);
@@ -309,6 +310,7 @@ test("library sorts titles by the chosen order and remembers it", async (t) => {
     },
   });
   t.after(() => dom.window.close());
+  dom.window.location.hash = "#/library";
   await settle();
   const titles = () =>
     [...document.querySelectorAll(".media-card")].map((c) =>
@@ -358,6 +360,7 @@ test("same title text with different media IDs remains separate", async (t) => {
     },
   });
   t.after(() => dom.window.close());
+  dom.window.location.hash = "#/library";
   await settle();
   assert.equal(document.querySelectorAll(".media-card").length, 2);
 });
@@ -547,4 +550,58 @@ test("is on list only offers sources that fit the rule target and keeps one chec
   const boxes = [...document.querySelectorAll(".sentence label.check")];
   assert.deepEqual(boxes.map((l) => l.textContent), ["shows"]);
   assert.ok(boxes[0].querySelector("input").disabled);
+});
+
+test("overview is the landing page and sums up what the rules will do", async (t) => {
+  const movie = (id, rule, next_step, size_bytes) => ({
+    key: `radarr:movie:${id}`, title: `Movie ${id}`, size_bytes, rule, next_step, evidence: [],
+  });
+  const { dom, document, calls, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: {
+        rules: [
+          { name: "Remove", action: "delete_files", preview: false },
+          { name: "Pause", action: "unmonitor", preview: true },
+        ],
+      },
+      secrets: {},
+    },
+    "/api/runtime": {},
+    "/api/preview": {
+      rules: [
+        { name: "Remove", matches: [movie(1, "Remove", "execute", 2048), movie(2, "Remove", "queue", 1024)] },
+        // Movie 1 is already removed by the earlier rule, so it counts once, under delete.
+        { name: "Pause", matches: [movie(1, "Pause", "skip", 2048), movie(3, "Pause", "preview", 512)] },
+      ],
+      summary: { unique_titles: 3, estimated_now_bytes: 2048, estimated_after_grace_bytes: 1024 },
+    },
+    "/api/records/Grace queue": {
+      items: [{ rule: "Remove", item_key: "radarr:movie:9", title: "Waiting movie", due_at: null, size_bytes: 10 }],
+    },
+    "/api/records/Exceptions": { items: [] },
+    "/api/records/Activity": { items: [] },
+  });
+  t.after(() => dom.window.close());
+  await settle();
+  const text = document.body.textContent;
+  assert.match(document.querySelector(".figure").textContent, /2\.0 KB reclaimable now/);
+  assert.match(text, /1\.0 KB more after the grace period/);
+  assert.match(text, /1 of 2 rules is preview only/);
+  const cards = [...document.querySelectorAll(".action-card")].map((c) => c.textContent);
+  assert.match(cards[0], /Delete files2 titles3\.0 KB freed/);
+  assert.match(cards[1], /Unmonitor1 titleNo space freed/);
+  assert.match(text, /Waiting movie/);
+  assert.match(text, /No rule has acted yet/);
+  const count = (label) =>
+    [...document.querySelectorAll(".sidebar a")].find((a) => a.textContent.startsWith(label)).querySelector(".nav-count");
+  assert.match(count("Library").textContent, /^3/);
+  assert.match(count("Grace queue").textContent, /^1/);
+  assert.equal(count("Exceptions"), null);
+  // Opening the library reuses the evaluation instead of running every rule again.
+  dom.window.location.hash = "#/library";
+  await settle();
+  assert.equal(document.querySelectorAll(".media-card").length, 3);
+  assert.equal(calls.filter((c) => c.url === "/api/preview").length, 1);
 });
