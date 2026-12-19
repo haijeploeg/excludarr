@@ -38,6 +38,7 @@ const NAV = [
       ["settings/connections", "Connections"],
       ["settings/streaming", "Streaming"],
       ["settings/notifications", "Notifications"],
+      ["settings/schedule", "Schedule"],
       ["settings/general", "General"],
     ],
   },

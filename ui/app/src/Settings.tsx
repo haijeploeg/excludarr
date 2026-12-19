@@ -1,8 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bell, CircleCheck, Plug, Plus, Save, Search } from "lucide-react";
 import { api, type Json } from "./api";
 import type { Shared } from "./types";
-import { NOTIFY_EVENTS, NOTIFY_SERVICES, SERVICES, channelId } from "./lib";
+import { NOTIFY_EVENTS, NOTIFY_SERVICES, SERVICES, channelId, relative, scheduleText, when } from "./lib";
+import { listPatch } from "./Lists";
+import { NextRuns, ScheduleFields, useNextRuns } from "./Rules";
 import { Field, Modal, Pill, Section, Toolbar, ToolButton } from "./ui";
 
 const secretKey = (name: string) => (name === "plex" ? "token" : "api_key");
@@ -289,7 +291,6 @@ export function Settings(props: Shared & { section: string; error: string }) {
   const [tested, setTested] = useState("");
   const [locale, setLocale] = useState(doc.data.profile?.locale || "en_US");
   const [providers, setProviders] = useState<string[]>(doc.data.profile?.providers || []);
-  const [timezone, setTimezone] = useState(doc.data.scheduler?.timezone || "UTC");
   const configured = (name: string) => !!doc.secrets[`integrations.${name}.${secretKey(name)}`]?.configured;
   function open(name: string) {
     setEditing(name);
@@ -297,6 +298,13 @@ export function Settings(props: Shared & { section: string; error: string }) {
     setTested("");
   }
   if (section === "notifications") return <Notifications {...props} />;
+  if (section === "schedule") return <Schedule {...props} />;
+  if (section === "general")
+    return (
+      <div className="content">
+        <PasswordForm busy={busy} work={work} />
+      </div>
+    );
   if (section === "connections" || !section)
     return (
       <>
@@ -395,26 +403,169 @@ export function Settings(props: Shared & { section: string; error: string }) {
           onSubmit={(e) => {
             e.preventDefault();
             work(async () => {
-              await save(
-                section === "streaming"
-                  ? { profile: { ...doc.data.profile, locale, providers } }
-                  : { scheduler: { timezone } },
-              );
+              await save({ profile: { ...doc.data.profile, locale, providers } });
             });
           }}
         >
-          {section === "streaming" ? (
-            <Section title="Streaming services">
-              <ProviderPicker locale={locale} setLocale={setLocale} providers={providers} setProviders={setProviders} work={work} busy={busy} />
-            </Section>
-          ) : (
-            <Section title="Schedule">
-              <Timezone value={timezone} onChange={setTimezone} />
-            </Section>
-          )}
+          <Section title="Streaming services">
+            <ProviderPicker locale={locale} setLocale={setLocale} providers={providers} setProviders={setProviders} work={work} busy={busy} />
+          </Section>
         </form>
-        {section === "general" && <PasswordForm busy={busy} work={work} />}
       </div>
+    </>
+  );
+}
+
+type ScheduleRow = { kind: "Rule" | "List"; name: string; schedule?: string; paused: boolean; index: number };
+
+function Schedule({ doc, busy, work, save, error }: Shared & { error: string }) {
+  const rules: Json[] = doc.data.rules || [];
+  const lists: Json = doc.data.list_proxy?.lists || {};
+  const saved: string = doc.data.scheduler?.timezone || "UTC";
+  const [timezone, setTimezone] = useState(saved);
+  const [stopped, setStopped] = useState(false);
+  const [editing, setEditing] = useState<ScheduleRow | null>(null);
+  const [draft, setDraft] = useState<string | undefined>();
+  useEffect(() => {
+    let alive = true;
+    api("/runtime")
+      .then((r) => alive && setStopped(r.running === false))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const rows: ScheduleRow[] = [
+    ...rules.map((r, index) => ({ kind: "Rule" as const, name: r.name, schedule: r.schedule, paused: r.enabled === false, index })),
+    ...Object.entries(lists).map(([name, l], index) => ({ kind: "List" as const, name, schedule: l.schedule, paused: false, index })),
+  ];
+  const next = useNextRuns([...new Set(rows.flatMap((r) => (r.schedule ? [r.schedule] : [])))], saved, 0);
+  // The server only accepts a changed active rule in preview mode, like the rule editor.
+  const reverts = editing?.kind === "Rule" && rules[editing.index]?.preview === false && draft !== editing.schedule;
+  return (
+    <>
+      <Toolbar>
+        <ToolButton icon={Save} label="Save" type="submit" form="settings-form" disabled={busy} />
+      </Toolbar>
+      <div className="content">
+        {stopped && (
+          <p className="banner amber" role="status">
+            The scheduler is not running, so nothing below runs until it starts.
+          </p>
+        )}
+        <form
+          id="settings-form"
+          className="narrow"
+          onSubmit={(e) => {
+            e.preventDefault();
+            work(async () => {
+              await save({ scheduler: { timezone } });
+            });
+          }}
+        >
+          <Section title="Schedule">
+            <Timezone value={timezone} onChange={setTimezone} />
+          </Section>
+        </form>
+        <Section title="Scheduled runs">
+          {rows.length ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Kind</th>
+                    <th>Schedule</th>
+                    <th>Next run</th>
+                    <th>
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => {
+                    const runs = row.schedule ? next[row.schedule] : undefined;
+                    return (
+                      <tr key={`${row.kind}:${row.name}`}>
+                        <td>
+                          {row.name} {row.paused && <Pill tone="amber">Paused</Pill>}
+                        </td>
+                        <td>{row.kind}</td>
+                        <td>{row.schedule ? scheduleText(row.schedule) : "No schedule"}</td>
+                        <td>
+                          {!row.schedule
+                            ? "—"
+                            : runs === null
+                              ? "Not a valid schedule"
+                              : runs && `${when(runs[0], saved)} (${relative(runs[0])})`}
+                        </td>
+                        <td className="row-actions">
+                          <button
+                            className="secondary"
+                            disabled={busy}
+                            aria-label={`Edit schedule of ${row.name}`}
+                            onClick={() => {
+                              setEditing(row);
+                              setDraft(row.schedule);
+                            }}
+                          >
+                            Edit
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="hint">No rules or lists yet.</p>
+          )}
+        </Section>
+      </div>
+      <Modal
+        open={!!editing}
+        onClose={() => setEditing(null)}
+        title={editing ? `Schedule of ${editing.name}` : ""}
+        footer={
+          <button type="submit" form="schedule-form" className="primary" disabled={busy}>
+            Save
+          </button>
+        }
+      >
+        {error && (
+          <p className="banner red" role="alert">
+            {error}
+          </p>
+        )}
+        {editing && (
+          <form
+            id="schedule-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              work(async () => {
+                if (editing.kind === "List") await save(listPatch(editing.name, { ...lists[editing.name], schedule: draft }));
+                else {
+                  const list = [...rules];
+                  list[editing.index] = { ...list[editing.index], schedule: draft, ...(reverts ? { preview: true } : {}) };
+                  if (!draft) delete list[editing.index].schedule;
+                  await save({ rules: list });
+                }
+                setEditing(null);
+              });
+            }}
+          >
+            <ScheduleFields value={draft} onChange={setDraft} />
+            <NextRuns cron={draft} timezone={saved} />
+            {editing.paused && <p className="help">This rule is paused, so scheduled runs skip it.</p>}
+            {reverts && (
+              <p className="banner amber" role="status">
+                This rule is active. Saving a changed schedule returns it to preview only; preview and activate it again from the rule.
+              </p>
+            )}
+          </form>
+        )}
+      </Modal>
     </>
   );
 }

@@ -435,3 +435,36 @@ def test_connection_check_never_sends_stored_secret_elsewhere(tmp_path, respx_mo
             )
             assert response.status_code == 422
         assert not respx_mock.calls
+
+
+def test_schedule_next_lists_upcoming_runs_and_nulls_invalid_input(tmp_path):
+    from datetime import UTC, datetime
+
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    app.state.store.update(
+        {
+            "integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}},
+            "scheduler": {"timezone": "Europe/Amsterdam"},
+        },
+        "absent",
+    )
+    with TestClient(app) as client:
+        assert client.post("/api/schedule/next", json={"schedules": []}).status_code == 401
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+
+        def post(**body):
+            return client.post("/api/schedule/next", headers=headers, json=body)
+
+        result = post(schedules=["0 3 * * *", "nonsense", "0 0 30 2 *"]).json()["next"]
+        runs = [datetime.fromisoformat(r) for r in result["0 3 * * *"]]
+        assert len(runs) == 3 and runs == sorted(runs) and runs[0] > datetime.now(UTC)
+        # 03:00 in the saved Amsterdam zone is 01:00 or 02:00 UTC, never 03:00.
+        assert {r.hour for r in runs} <= {1, 2} and all(r.tzinfo for r in runs)
+        assert result["nonsense"] is None and result["0 0 30 2 *"] is None
+        utc = post(schedules=["0 3 * * *"], timezone="UTC").json()["next"]["0 3 * * *"]
+        assert {datetime.fromisoformat(r).hour for r in utc} == {3}
+        for zone in ("Mars/Olympus", "../etc/passwd", "Europe"):
+            assert post(schedules=["0 3 * * *"], timezone=zone).json() == {
+                "next": {"0 3 * * *": None}
+            }
+        assert post(schedules=["0 3 * * *"] * 201).status_code == 422
