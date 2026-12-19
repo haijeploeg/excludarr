@@ -358,6 +358,11 @@ def create_app(
                 raise HTTPException(404, "Page not found")
             return {"items": items}
 
+    @app.get("/api/stats")
+    def stats():
+        with context() as (config, _revision, repo):
+            return repo.stats(config.scheduler.timezone)
+
     @app.post("/api/exceptions/add")
     def add_exception(body: dict):
         from excludarr.locking import execution_lock

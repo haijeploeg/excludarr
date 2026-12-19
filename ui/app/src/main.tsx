@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  ChartColumn,
   Clapperboard,
   History,
   Hourglass,
@@ -19,6 +20,7 @@ import { usePreview } from "./preview";
 import { Rules } from "./Rules";
 import { Lists } from "./Lists";
 import { Records } from "./Records";
+import { Stats } from "./Stats";
 import { Settings, Setup } from "./Settings";
 import "./style.css";
 
@@ -30,6 +32,7 @@ const NAV = [
   { route: "queue", label: "Grace queue", icon: Hourglass },
   { route: "exceptions", label: "Exceptions", icon: ShieldCheck },
   { route: "activity", label: "Activity", icon: History },
+  { route: "stats", label: "Stats", icon: ChartColumn },
   {
     route: "settings",
     label: "Settings",
@@ -51,6 +54,7 @@ const TITLES: Record<string, string> = {
   queue: "Grace queue",
   exceptions: "Exceptions",
   activity: "Activity",
+  stats: "Stats",
   settings: "Settings",
 };
 
@@ -321,6 +325,8 @@ function App() {
           <Lists {...shared} />
         ) : page === "queue" || page === "exceptions" || page === "activity" ? (
           <Records {...shared} page={page} />
+        ) : page === "stats" ? (
+          <Stats {...shared} />
         ) : page === "settings" ? (
           <Settings {...shared} section={route[1] || "connections"} />
         ) : page === "library" ? (

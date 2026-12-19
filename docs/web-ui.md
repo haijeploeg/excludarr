@@ -28,6 +28,8 @@ The web process owns the scheduler. Do not run a second daemon against the same 
 
 Queue titles can be rescued once or forever. Persistent exceptions can be removed. Activity shows recorded actions. Lists can use TMDB (including collections), Trakt, Plex Watchlist or StevenLu sources, with include/exclude handling for unknown availability and individual refresh schedules. Feeds are served at `/lists/<name>?apikey=<list-key>`; the feed key does not grant access to administration APIs. Rules can use the same sources with the **is on list** condition, for example to keep a whole collection.
 
+**Stats** sums up the recorded activity: the space freed in total, per calendar month for the last 12 months (in the scheduler timezone), per action, per streaming service and for the ten rules that freed the most. Only successful actions count. A title that matched several services counts for each of them, so the services do not add up to the total; actions without a recorded streaming match are reported separately instead of being guessed.
+
 **Settings → Notifications** manages Apprise channels. Pick a service for an example URL and a link to its setup page, paste the Apprise URL and tick the events you want. The URL is write-only: once stored it is never shown again, and an empty field keeps it. **Test** sends a test message, using the stored URL when the field is empty.
 
 If another browser tab or editor changes YAML, a stale save is rejected. Reload before saving again. Comments, secret references and unrelated fields are preserved. Atomic replacement and locks coordinate UI writers; arbitrary text editors do not participate in those locks, so avoid saving from both at the same instant.

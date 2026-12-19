@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from alembic import command
 from alembic.config import Config
@@ -191,6 +192,72 @@ class Repo:
                 )
                 for r in rows
             ]
+
+    def stats(self, timezone: str = "UTC") -> dict:
+        """Totals of successful history; months are calendar months in `timezone`."""
+        today = _now().astimezone(ZoneInfo(timezone))
+        months = {
+            f"{index // 12}-{index % 12 + 1:02d}": {"freed_bytes": 0, "actions": 0}
+            for index in range(today.year * 12 + today.month - 12, today.year * 12 + today.month)
+        }
+        total = {"freed_bytes": 0, "actions": 0}
+        unattributed = {"titles": set(), "freed_bytes": 0}
+        actions: dict[str, dict] = {}
+        rules: dict[str, dict] = {}
+        providers: dict[str, dict] = {}
+        # ponytail: one streamed pass in Python, because a month in a timezone and the JSON
+        # evidence have no portable SQL; move to grouped queries or a rollup table if history
+        # outgrows a page load.
+        query = select(
+            History.at,
+            History.rule,
+            History.item_key,
+            History.action,
+            History.size_freed,
+            History.evidence,
+        ).where(History.ok)
+        with Session(self._engine) as s:
+            for at, rule, item_key, action, freed, evidence in s.execute(query):
+                buckets = [
+                    total,
+                    actions.setdefault(action, {"count": 0, "freed_bytes": 0}),
+                    rules.setdefault(rule, {"count": 0, "freed_bytes": 0}),
+                    months.get(at.astimezone(today.tzinfo).strftime("%Y-%m")),
+                ]
+                for bucket in buckets:
+                    if bucket is not None:
+                        bucket["freed_bytes"] += freed
+                        bucket["count" if "count" in bucket else "actions"] += 1
+                names = {
+                    str(offer.get("provider") or offer["provider_id"])
+                    for entry in evidence or ()
+                    for offer in (entry.get("observed") or {}).get("matched_offers") or ()
+                }
+                for name in names or [None]:
+                    bucket = (
+                        providers.setdefault(name, {"titles": set(), "freed_bytes": 0})
+                        if name
+                        else unattributed
+                    )
+                    bucket["titles"].add(item_key)
+                    bucket["freed_bytes"] += freed
+
+        def ranked(rows: dict[str, dict], label: str, count: str) -> list[dict]:
+            return sorted(
+                ({label: name, **row} for name, row in rows.items()),
+                key=lambda row: (-row["freed_bytes"], -row[count], row[label]),
+            )
+
+        for bucket in (unattributed, *providers.values()):
+            bucket["titles"] = len(bucket["titles"])
+        return {
+            "total": total,
+            "months": [{"month": month, **row} for month, row in months.items()],
+            "actions": ranked(actions, "action", "count"),
+            "providers": ranked(providers, "provider", "titles"),
+            "unattributed": unattributed,
+            "rules": ranked(rules, "rule", "count")[:10],
+        }
 
     def cache_entry(self, key: str) -> CacheEntry | None:
         with Session(self._engine) as s:

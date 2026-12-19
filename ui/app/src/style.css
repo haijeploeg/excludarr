@@ -1836,6 +1836,56 @@ dialog::backdrop {
   font-size: 13px;
   line-height: 1.4;
 }
+/* Stats: one column per month; the bar fills its track by share of the busiest month. */
+.month-chart {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 20px 20px 12px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.month-chart li {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.month-bar {
+  display: flex;
+  align-items: flex-end;
+  height: 160px;
+  border-bottom: 1px solid var(--control);
+}
+.month-bar span {
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--ink-2);
+}
+.month-chart li:hover .month-bar span {
+  background: var(--ink);
+}
+.month-label {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+.table-wrap + .hint {
+  margin-top: 8px;
+}
+@media (max-width: 760px) {
+  .month-chart {
+    gap: 2px;
+    padding: 16px 8px 12px;
+  }
+  .month-bar {
+    height: 120px;
+  }
+}
 /* One row of posters that scrolls sideways, like a shelf. */
 .poster-row {
   display: grid;
