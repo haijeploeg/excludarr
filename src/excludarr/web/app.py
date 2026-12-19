@@ -36,6 +36,7 @@ class Login(BaseModel):
 
 class Setup(Login):
     password: str = Field(min_length=12, max_length=1024)
+    code: str = Field(min_length=1, max_length=256)
 
 
 class PasswordChange(BaseModel):
@@ -54,6 +55,7 @@ def create_app(
     allowed_hosts: list[str] | None = None,
     secure_cookie: bool = False,
     start_runtime: bool = True,
+    setup_code: str | None = None,
 ) -> FastAPI:
     store = ConfigStore(config_path)
     from excludarr.web.runtime import WebRuntime
@@ -70,7 +72,7 @@ def create_app(
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.runtime = runtime
-    auth = Auth(store.path.parent / "web-auth.json")
+    auth = Auth(store.path.parent / "web-auth.json", setup_code)
     app.state.auth, app.state.store = auth, store
     previews = set()
     preview_lock = RLock()
@@ -157,7 +159,10 @@ def create_app(
 
     @app.post("/api/auth/setup")
     def setup(body: Setup, request: Request, response: Response):
-        rate_limit(request)
+        address = rate_limit(request)
+        if not auth.valid_setup_code(body.code):
+            auth.failed(address)
+            raise HTTPException(403, "Invalid setup code; it is printed in the Excludarr log")
         if not auth.setup(body.password):
             raise HTTPException(409, "Administrator already configured")
         return signed_in(response)
@@ -227,6 +232,9 @@ def create_app(
         content = store._bytes()
         raw = store._tree(content) if content is not None else {}
         stored = (raw.get("notifications") or {}).get(channel_id) or {}
+        from excludarr.web.integrations import reject_new_env_refs
+
+        reject_new_env_refs(stored, draft)
         try:
             channel = NotificationChannel.model_validate(_subst(dict(stored) | draft))
         except (ValidationError, ConfigError, ValueError, TypeError, AttributeError) as error:

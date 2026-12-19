@@ -1014,6 +1014,13 @@ def web_command(
         bool,
         typer.Option(envvar="EXCLUDARR_SECURE_COOKIE", help="Require HTTPS for login cookies."),
     ] = False,
+    setup_code: Annotated[
+        str | None,
+        typer.Option(
+            envvar="EXCLUDARR_SETUP_CODE",
+            help="Code required to create the administrator; random and logged when unset.",
+        ),
+    ] = None,
 ):
     """Start the web interface, including setup without an existing config."""
     import os
@@ -1023,6 +1030,11 @@ def web_command(
     from excludarr.web.app import create_app
 
     path = state["config"] or Path(os.environ.get("EXCLUDARR_CONFIG", "excludarr.yml"))
-    application = create_app(path, allowed_hosts=allowed_host, secure_cookie=secure_cookie)
+    application = create_app(
+        path, allowed_hosts=allowed_host, secure_cookie=secure_cookie, setup_code=setup_code
+    )
     typer.echo(f"Excludarr web interface: http://{host}:{port}", err=True)
+    auth = application.state.auth
+    if not auth.path.exists() and not setup_code:
+        typer.echo(f"Setup code for creating the administrator: {auth.setup_code}", err=True)
     uvicorn.run(application, host=host, port=port, access_log=False)

@@ -10,9 +10,9 @@ make ui-build
 excludarr --config ./excludarr.yml web
 ```
 
-Open http://127.0.0.1:8989. The config file does not have to exist. On first launch, create an administrator password of at least 12 characters directly in the browser. Setup closes as soon as that administrator exists. Connect Radarr, Sonarr or both, optionally connect the other integrations, choose locale/providers and save.
+Open http://127.0.0.1:8989. The config file does not have to exist. On first launch, create an administrator password of at least 12 characters directly in the browser. This requires the one-time setup code that `excludarr web` prints at startup (`docker logs excludarr`), so nobody else on the network can claim a fresh installation; set `EXCLUDARR_SETUP_CODE` (or `--setup-code`) to choose it yourself. Setup closes as soon as that administrator exists. Connect Radarr, Sonarr or both, optionally connect the other integrations, choose locale/providers and save.
 
-API keys and tokens are write-only. An empty credential field keeps its stored value. Environment-backed credentials remain `${VAR}` references. The web process needs the same environment variables as CLI use. Connections are managed per service under **Settings → Connections**; removing one is rejected if existing rules still require it.
+API keys and tokens are write-only. An empty credential field keeps its stored value. Environment-backed credentials remain `${VAR}` references; new `${VAR}` references can only be added in the YAML file, not from the browser. Testing a connection against a different address requires entering its key or token again, so a stored credential is never sent somewhere it was not saved for. The web process needs the same environment variables as CLI use. Connections are managed per service under **Settings → Connections**; removing one is rejected if existing rules still require it.
 
 The private `web-auth.json` file next to the configuration contains a salted password hash, not the password. Sessions expire after 12 hours and are cleared on restart. Keep this file private. To reset a lost administrator password, stop the web process, securely back up and remove this file, then restart and create a new administrator password in the browser.
 
@@ -39,7 +39,24 @@ docker run -d -p 8989:8989 \
   ghcr.io/haijeploeg/excludarr
 ```
 
-Without a command the image starts the web interface on port 8989; open it and create the administrator password. `EXCLUDARR_ALLOWED_HOSTS` lists the hostnames or IP addresses you type in the browser (space-separated); other Host headers are rejected to block DNS rebinding. Feed URLs (`/lists/...`) are exempt, so Radarr and Sonarr can use a Docker service name; the list API key protects them. Mount the `/config` directory, not the single YAML file: a single-file bind mount cannot be replaced atomically, so saves fall back to an in-place write. Any explicit command (`run`, `preview`, `daemon`, ...) and `CRON_MODE=true` behave as before. The runtime image contains compiled assets and does not require Node.
+Without a command the image starts the web interface on port 8989; open it and create the administrator password with the setup code from `docker logs`. `EXCLUDARR_ALLOWED_HOSTS` lists the hostnames or IP addresses you type in the browser (space-separated); other Host headers are rejected to block DNS rebinding. Feed URLs (`/lists/...`) are exempt, so Radarr and Sonarr can use a Docker service name; the list API key protects them. Mount the `/config` directory, not the single YAML file: a single-file bind mount cannot be replaced atomically, so saves fall back to an in-place write. Any explicit command (`run`, `preview`, `daemon`, ...) and `CRON_MODE=true` behave as before. The runtime image contains compiled assets and does not require Node.
+
+The container starts as root only to make `/config` owned by `PUID:PGID` (default `1000:1000`) and then drops to that user; `CRON_MODE=true` keeps root because crond needs it. To never run as root and lock the container down further, pick the user yourself (make sure `./config` is writable by it):
+
+```yaml
+services:
+  excludarr:
+    image: ghcr.io/haijeploeg/excludarr
+    user: "1000:1000"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports: ["127.0.0.1:8989:8989"]   # publish on localhost and put a reverse proxy in front
+    volumes: ["./config:/config"]
+```
+
+The image has a health check that probes port 8989 (skipped in cron mode).
 
 The list API key can be generated, shown and copied in Lists → Feed access; the Feed URL button copies a ready-to-paste URL including the key. The administrator password can be changed in Settings → General; other signed-in browsers are signed out.
 
@@ -55,7 +72,7 @@ make dev-seed       # only when you want to restore disposable fixtures
 make dev-web
 ```
 
-Open http://127.0.0.1:18991 and create your administrator password directly in the browser. The web profile uses a writable copy of `dev/excludarr.yml` in the `dev_config` volume at `/config/web/excludarr.yml`, with a separate `/config/web/excludarr.db`. Every copied rule starts in preview mode. It does not edit the tracked manual config or use a personal media library. Existing integration credentials are supplied by the development launcher; blank credential fields retain environment references.
+Open http://127.0.0.1:18991 and create your administrator password directly in the browser, using the setup code from `docker compose -p excludarr-dev logs web`. The web profile uses a writable copy of `dev/excludarr.yml` in the `dev_config` volume at `/config/web/excludarr.yml`, with a separate `/config/web/excludarr.db`. Every copied rule starts in preview mode. It does not edit the tracked manual config or use a personal media library. Existing integration credentials are supplied by the development launcher; blank credential fields retain environment references.
 
 ```bash
 make dev-web-cli ARGS="preview"  # same config/database as the UI
