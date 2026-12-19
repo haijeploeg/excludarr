@@ -44,3 +44,34 @@ def preview(config, repo, rule=None):
         return doc
     finally:
         clients.close()
+
+
+def storage(config):
+    """Total and free space of the disks that hold a Radarr or Sonarr root folder."""
+    clients = Clients.from_config(config)
+    try:
+        disks: list[tuple[int, int]] = []
+        for client in (clients.radarr, clients.sonarr):
+            if not client:
+                continue
+            space = client.http.get("/diskspace")
+            for root in client.http.get("/rootfolder"):
+                disk = max(
+                    (d for d in space if root["path"].startswith(d["path"])),
+                    key=lambda d: len(d["path"]),
+                    default=None,
+                )
+                if not disk:
+                    continue
+                total, free = disk["totalSpace"], disk["freeSpace"]
+                # ponytail: mount ids are not exposed, so a disk seen twice (by both arrs, or as
+                # two root folders) is recognised by equal size and free space within 1%. Two
+                # equally sized disks that are equally full would count once.
+                if not any(t == total and abs(f - free) <= total / 100 for t, f in disks):
+                    disks.append((total, free))
+        return {
+            "total_bytes": sum(total for total, _ in disks),
+            "free_bytes": sum(free for _, free in disks),
+        }
+    finally:
+        clients.close()

@@ -435,3 +435,28 @@ def test_connection_check_never_sends_stored_secret_elsewhere(tmp_path, respx_mo
             )
             assert response.status_code == 422
         assert not respx_mock.calls
+
+
+def test_storage_counts_each_library_disk_once(tmp_path, respx_mock):
+    path = tmp_path / "excludarr.yml"
+    path.write_text(
+        "integrations:\n"
+        "  radarr: {url: 'http://radarr:7878', api_key: k}\n"
+        "  sonarr: {url: 'http://sonarr:8989', api_key: k}\n"
+    )
+    shared = {"path": "/media", "totalSpace": 1000, "freeSpace": 400}
+    system = {"path": "/", "totalSpace": 50, "freeSpace": 5}
+    for base, root in [
+        ("http://radarr:7878", "/media/movies"),
+        ("http://sonarr:8989", "/media/tv"),
+    ]:
+        # Free space moves between the two calls; it is still the same disk.
+        seen = shared if "radarr" in base else {**shared, "freeSpace": 399}
+        respx_mock.get(f"{base}/api/v3/diskspace").respond(200, json=[system, seen])
+        respx_mock.get(f"{base}/api/v3/rootfolder").respond(200, json=[{"path": root}])
+    app = create_app(path, start_runtime=False)
+    with TestClient(app) as client:
+        bootstrap(client, app)
+        assert client.get("/api/storage").json() == {"total_bytes": 1000, "free_bytes": 400}
+        respx_mock.get("http://radarr:7878/api/v3/diskspace").respond(500)
+        assert client.get("/api/storage").json() == {"total_bytes": 0, "free_bytes": 0}
