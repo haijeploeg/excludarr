@@ -30,7 +30,7 @@ def main():
         env = environment()
         path = Path("/config/web/excludarr.yml")
         seed_config(CONFIG, path)
-        args = sys.argv[1:] or ["web", "--host", "0.0.0.0", "--port", "8989"]
+        args = sys.argv[1:] or ["web", "--host", "0.0.0.0", "--port", "8484"]
         if any(a == "--config" or a.startswith("--config=") for a in args):
             raise SetupError("The web development launcher uses its isolated /config/web config")
         os.environ.update(env)

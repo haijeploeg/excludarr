@@ -75,7 +75,7 @@ def main() -> None:
                 while time.monotonic() < deadline:
                     try:
                         response = client.get(
-                            f"http://excludarr:8989/lists/{args[1]}",
+                            f"http://excludarr:8484/lists/{args[1]}",
                             params={"apikey": config.list_proxy.api_key.get_secret_value()},
                         )
                         if response.status_code == 200:

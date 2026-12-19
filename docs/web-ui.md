@@ -10,7 +10,7 @@ make ui-build
 excludarr --config ./excludarr.yml web
 ```
 
-Open http://127.0.0.1:8989. The config file does not have to exist. On first launch, create an administrator password of at least 12 characters directly in the browser. This requires the one-time setup code that `excludarr web` prints at startup (`docker logs excludarr`), so nobody else on the network can claim a fresh installation; set `EXCLUDARR_SETUP_CODE` (or `--setup-code`) to choose it yourself. Setup closes as soon as that administrator exists. Connect Radarr, Sonarr or both, optionally connect the other integrations, choose locale/providers and save.
+Open http://127.0.0.1:8484. The config file does not have to exist. On first launch, create an administrator password of at least 12 characters directly in the browser. This requires the one-time setup code that `excludarr web` prints at startup (`docker logs excludarr`), so nobody else on the network can claim a fresh installation; set `EXCLUDARR_SETUP_CODE` (or `--setup-code`) to choose it yourself. Setup closes as soon as that administrator exists. Connect Radarr, Sonarr or both, optionally connect the other integrations, choose locale/providers and save.
 
 API keys and tokens are write-only. An empty credential field keeps its stored value. Environment-backed credentials remain `${VAR}` references; new `${VAR}` references can only be added in the YAML file, not from the browser. Testing a connection against a different address requires entering its key or token again, so a stored credential is never sent somewhere it was not saved for. The web process needs the same environment variables as CLI use. Connections are managed per service under **Settings → Connections**; removing one is rejected if existing rules still require it.
 
@@ -35,13 +35,13 @@ If another browser tab or editor changes YAML, a stale save is rejected. Reload 
 ## Docker
 
 ```bash
-docker run -d -p 8989:8989 \
+docker run -d -p 8484:8484 \
   -e EXCLUDARR_ALLOWED_HOSTS="localhost your-server.lan" \
   -v "$PWD/config:/config" \
   ghcr.io/haijeploeg/excludarr
 ```
 
-Without a command the image starts the web interface on port 8989; open it and create the administrator password with the setup code from `docker logs`. `EXCLUDARR_ALLOWED_HOSTS` lists the hostnames or IP addresses you type in the browser (space-separated); other Host headers are rejected to block DNS rebinding. Feed URLs (`/lists/...`) are exempt, so Radarr and Sonarr can use a Docker service name; the list API key protects them. Mount the `/config` directory, not the single YAML file: a single-file bind mount cannot be replaced atomically, so saves fall back to an in-place write. Any explicit command (`run`, `preview`, `daemon`, ...) and `CRON_MODE=true` behave as before. The runtime image contains compiled assets and does not require Node.
+Without a command the image starts the web interface on port 8484; open it and create the administrator password with the setup code from `docker logs`. `EXCLUDARR_ALLOWED_HOSTS` lists the hostnames or IP addresses you type in the browser (space-separated); other Host headers are rejected to block DNS rebinding. Feed URLs (`/lists/...`) are exempt, so Radarr and Sonarr can use a Docker service name; the list API key protects them. Mount the `/config` directory, not the single YAML file: a single-file bind mount cannot be replaced atomically, so saves fall back to an in-place write. Any explicit command (`run`, `preview`, `daemon`, ...) and `CRON_MODE=true` behave as before. The runtime image contains compiled assets and does not require Node.
 
 The container starts as root only to make `/config` owned by `PUID:PGID` (default `1000:1000`) and then drops to that user; `CRON_MODE=true` keeps root because crond needs it. To never run as root and lock the container down further, pick the user yourself (make sure `./config` is writable by it):
 
@@ -54,11 +54,11 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    ports: ["127.0.0.1:8989:8989"]   # publish on localhost and put a reverse proxy in front
+    ports: ["127.0.0.1:8484:8484"]   # publish on localhost and put a reverse proxy in front
     volumes: ["./config:/config"]
 ```
 
-The image has a health check that probes port 8989 (skipped in cron mode).
+The image has a health check that probes port 8484 (skipped in cron mode).
 
 The list API key can be generated, shown and copied in Lists → Feed access; the Feed URL button copies a ready-to-paste URL including the key. The administrator password can be changed in Settings → General; other signed-in browsers are signed out.
 

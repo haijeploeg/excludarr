@@ -46,7 +46,7 @@ def test_web_command_allows_missing_config(tmp_path, monkeypatch):
     result = CliRunner().invoke(app, ["--config", str(tmp_path / "new.yml"), "web"])
     assert result.exit_code == 0, result.output
     assert captured["host"] == "127.0.0.1"
-    assert captured["port"] == 8989
+    assert captured["port"] == 8484
     assert captured["access_log"] is False
     assert "setup token" not in result.output.lower()
 
@@ -291,7 +291,7 @@ def test_list_contents_show_included_and_excluded_titles(tmp_path, respx_mock):
         assert "feed-secret" not in str(body)
         assert client.get("/api/lists/nope").status_code == 404
         # Radarr fetches feeds by Docker service name: only the key guards feeds.
-        docker = {"Host": "excludarr:8989"}
+        docker = {"Host": "excludarr:8484"}
         assert client.get("/lists/movies?apikey=feed-secret", headers=docker).status_code == 200
         assert client.get("/lists/movies?apikey=wrong", headers=docker).status_code == 401
         assert client.get("/api/auth/status", headers=docker).status_code == 400

@@ -24,7 +24,7 @@ make dev-up
 | Plex | http://localhost:32410/web | plex:32400 |
 | Tautulli | http://localhost:18181 | tautulli:8181 |
 | Seerr | http://localhost:15055 | seerr:5055 |
-| Excludarr daemon | http://localhost:18990 | excludarr:8989 |
+| Excludarr daemon | http://localhost:18990 | excludarr:8484 |
 
 1. Sign in with a separate Plex **test account**. Get a fresh token from
    https://plex.tv/claim, put `PLEX_CLAIM=claim-...` in the ignored `dev/.env.local`,

@@ -894,7 +894,7 @@ def lists_status(format: FormatOpt = OutputFormat.table):
 @app.command("serve")
 def serve(
     host: Annotated[str, typer.Option(help="Bind address.")] = "127.0.0.1",
-    port: Annotated[int, typer.Option(min=1, max=65535, help="HTTP port.")] = 8989,
+    port: Annotated[int, typer.Option(min=1, max=65535, help="HTTP port.")] = 8484,
 ):
     """Serve authenticated list snapshots; run refresh separately."""
     from excludarr.config import ConfigError
@@ -919,7 +919,7 @@ def serve(
 @app.command("daemon")
 def daemon_command(
     host: Annotated[str, typer.Option(help="Feed HTTP bind address.")] = "127.0.0.1",
-    port: Annotated[int, typer.Option(min=1, max=65535, help="Feed HTTP port.")] = 8989,
+    port: Annotated[int, typer.Option(min=1, max=65535, help="Feed HTTP port.")] = 8484,
 ):
     """Run scheduled library rules and list refreshes, serving configured feeds."""
     import signal
@@ -1002,7 +1002,7 @@ def web_command(
     host: Annotated[
         str, typer.Option(help="Bind address; default is local access only.")
     ] = "127.0.0.1",
-    port: Annotated[int, typer.Option(min=1, max=65535)] = 8989,
+    port: Annotated[int, typer.Option(min=1, max=65535)] = 8484,
     allowed_host: Annotated[
         list[str] | None,
         typer.Option(

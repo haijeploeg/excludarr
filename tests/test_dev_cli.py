@@ -191,7 +191,7 @@ def test_feed_waits_for_server_and_initial_snapshot(monkeypatch, respx_mock, cap
     monkeypatch.setattr(cli, "validate_config", lambda: SimpleNamespace(list_proxy=proxy))
     monkeypatch.setattr(time, "sleep", lambda _: None)
     route = respx_mock.get(
-        "http://excludarr:8989/lists/movies", params={"apikey": "config-test-key"}
+        "http://excludarr:8484/lists/movies", params={"apikey": "config-test-key"}
     )
     route.side_effect = [
         httpx.ConnectError("starting"),
@@ -218,7 +218,7 @@ def test_feed_bootstrap_wait_has_deadline_and_hides_key(monkeypatch, respx_mock,
     clock = iter([0, 0, 31])
     monkeypatch.setattr(time, "monotonic", lambda: next(clock))
     monkeypatch.setattr(time, "sleep", lambda _: None)
-    respx_mock.get("http://excludarr:8989/lists/movies").respond(503)
+    respx_mock.get("http://excludarr:8484/lists/movies").respond(503)
     with pytest.raises(SystemExit):
         cli.main()
     output = capsys.readouterr().err

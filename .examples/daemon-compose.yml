@@ -10,7 +10,7 @@ services:
     volumes:
       - ./config:/config
     ports:
-      - "8989:8989"
+      - "8484:8484"
     stop_grace_period: 5m
     security_opt:
       - no-new-privileges:true

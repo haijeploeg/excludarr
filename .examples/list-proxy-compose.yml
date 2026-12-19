@@ -8,7 +8,7 @@ services:
     environment:
       CRON_MODE: "false"
     ports:
-      - "8989:8989"
+      - "8484:8484"
     volumes:
       - ./config:/config
     security_opt:

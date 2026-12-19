@@ -15,7 +15,7 @@ fi
 
 if [ "$#" -eq 0 ]; then
   # No command: serve the web interface (setup runs in the browser on first start).
-  set -- web --host 0.0.0.0 --port 8989
+  set -- web --host 0.0.0.0 --port 8484
 fi
 
 # Started as root (the default): hand /config to PUID:PGID and drop privileges.
