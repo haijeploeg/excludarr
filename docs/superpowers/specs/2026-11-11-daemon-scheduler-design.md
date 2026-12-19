@@ -71,7 +71,7 @@ list_proxy:
 
 The fragment illustrates new fields, not a complete standalone config.
 
-- `excludarr daemon [--host 127.0.0.1] [--port 8989]`: run scheduling and, when
+- `excludarr daemon [--host 127.0.0.1] [--port 8484]`: run scheduling and, when
   list_proxy is configured, the existing feed HTTP server. Docker explicitly
   binds to 0.0.0.0. A library-only daemon requires no list_proxy/API key and opens
   no HTTP listener. Reject a daemon with neither an HTTP server nor scheduled jobs.

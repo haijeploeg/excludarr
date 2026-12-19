@@ -142,7 +142,7 @@ unchanged; never treat an empty local episode list as complete coverage.
 - `excludarr lists preview NAME`: compute the same result without replacing the
   published snapshot. Normal lookup caching is permitted.
 - `excludarr lists status`: local snapshot age, counts and last refresh outcome.
-- `excludarr serve --host 127.0.0.1 --port 8989`: a read-only HTTP process, using
+- `excludarr serve --host 127.0.0.1 --port 8484`: a read-only HTTP process, using
   Python's standard HTTP server for a trusted private deployment. No dependency
   or general API framework. Docker users explicitly bind to `0.0.0.0`.
 - `GET /lists/{slug}?apikey=...`: JSON array, Radarr entries contain `title` and

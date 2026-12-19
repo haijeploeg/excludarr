@@ -16,7 +16,7 @@ Three gaps block that today:
 
 - Show, copy and generate the list API key in the Lists screen.
 - Change the administrator password in Settings.
-- `docker run ghcr.io/haijeploeg/excludarr` (no arguments) starts the web UI on port 8989.
+- `docker run ghcr.io/haijeploeg/excludarr` (no arguments) starts the web UI on port 8484.
 
 ## Non-goals
 
@@ -49,9 +49,9 @@ characters, as at setup. The hash file is rewritten atomically (temp file, fsync
 section with current/new/confirm fields.
 
 **Docker default.** `entrypoint.sh`: with no arguments and no `CRON_MODE`, run
-`excludarr web --host 0.0.0.0 --port 8989`. Any explicit command (`run`, `preview`, `daemon`, ...)
-and `CRON_MODE=true` behave as before. Add `EXPOSE 8989`; README and `docs/web-ui.md` show the
-`-p 8989:8989` quick start.
+`excludarr web --host 0.0.0.0 --port 8484`. Any explicit command (`run`, `preview`, `daemon`, ...)
+and `CRON_MODE=true` behave as before. Add `EXPOSE 8484`; README and `docs/web-ui.md` show the
+`-p 8484:8484` quick start.
 
 ## Constraints
 

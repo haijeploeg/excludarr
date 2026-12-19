@@ -114,13 +114,13 @@ published. Missing export IDs are individual exclusions and do not fail refresh.
 excludarr serve
 ```
 
-The default is `127.0.0.1:8989`. Startup prints each configured feed's name, target
+The default is `127.0.0.1:8484`. Startup prints each configured feed's name, target
 and URL, followed by the authentication instructions. Keep this process running.
 On the same machine, the example feeds are:
 
 ```text
-http://127.0.0.1:8989/lists/movies?apikey=YOUR_FEED_KEY
-http://127.0.0.1:8989/lists/series?apikey=YOUR_FEED_KEY
+http://127.0.0.1:8484/lists/movies?apikey=YOUR_FEED_KEY
+http://127.0.0.1:8484/lists/series?apikey=YOUR_FEED_KEY
 ```
 
 Replace `YOUR_FEED_KEY` with `LIST_PROXY_API_KEY`. A generated hex key needs no URL
@@ -141,8 +141,7 @@ excludarr serve --host 0.0.0.0 --port 8990
 ```
 
 For that example, use `http://YOUR_EXCLUDARR_HOST:8990/lists/movies?apikey=YOUR_FEED_KEY`.
-`0.0.0.0` is the bind address, not the hostname to enter in Radarr/Sonarr. Choose a
-free port: Sonarr commonly already occupies 8989 on its host.
+`0.0.0.0` is the bind address, not the hostname to enter in Radarr/Sonarr.
 
 ## 4. Keep feeds fresh
 
@@ -205,9 +204,9 @@ docker compose logs -f list-refresh
 either cron or the CLI command; a single container does not run both modes.
 The cron job uses `/etc/excludarr/env.sh` to load the container environment.
 
-The example publishes host port **8989**. If occupied, change only the host side,
-e.g. `"8990:8989"`, and use port 8990 in URLs via the host address. Arr containers
-on the **same Docker network** can use `http://list-server:8989/lists/movies?apikey=YOUR_FEED_KEY`.
+The example publishes host port **8484**. If occupied, change only the host side,
+e.g. `"8990:8484"`, and use port 8990 in URLs via the host address. Arr containers
+on the **same Docker network** can use `http://list-server:8484/lists/movies?apikey=YOUR_FEED_KEY`.
 Containers in unrelated Compose projects cannot resolve `list-server` by default;
 use a reachable host address or explicitly connect them to a shared network.
 

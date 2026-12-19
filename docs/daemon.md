@@ -81,7 +81,7 @@ container, choose a reachable bind address and free port:
 excludarr --config /path/to/excludarr.yml daemon --host 0.0.0.0 --port 8990
 ```
 
-The default HTTP bind is `127.0.0.1:8989`. Sonarr may already occupy that port.
+The default HTTP bind is `127.0.0.1:8484`.
 Use the Excludarr host's address in Radarr/Sonarr, not `0.0.0.0` or the arr
 container's own `localhost`. Feed paths and authentication are unchanged:
 
@@ -187,8 +187,8 @@ must be writable. Keep them in place: process ownership is released by the OS ev
 if those files remain after exit. Shared/network filesystems and multi-host workers
 are outside this deployment model.
 
-The sample maps `8989:8989`; use `8990:8989` if the host port is occupied. Arrs on
-the same Docker network can use `http://excludarr:8989/lists/movies?apikey=YOUR_FEED_KEY`.
+The sample maps `8484:8484`; use `8990:8484` if the host port is occupied. Arrs on
+the same Docker network can use `http://excludarr:8484/lists/movies?apikey=YOUR_FEED_KEY`.
 For unrelated networks, use a reachable host address or explicitly share a network.
 
 SIGINT/SIGTERM stops new dispatch and lets the active execution finish before
