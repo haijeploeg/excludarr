@@ -244,7 +244,7 @@ function App() {
   const first = doc.revision === "absent";
   const page = first ? "setup" : TITLES[route[0]] ? route[0] : "overview";
   const counts: Record<string, number | undefined> = { ...records, library: preview?.summary?.unique_titles };
-  const shared = { doc, busy, work, save, go, accept: setDoc, error };
+  const shared = { doc, busy, work, save, go, accept: setDoc, notify: setNotice, error };
   document.title = `${page === "setup" ? "Setup" : TITLES[page]} · Excludarr`;
   return (
     <div className="shell">
