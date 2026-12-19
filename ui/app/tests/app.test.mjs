@@ -789,3 +789,47 @@ test("activity shows was and now streaming and confirms bringing a title back", 
   assert.equal(loads(), before + 1);
   assert.equal(document.querySelector("dialog"), null);
 });
+
+test("stats page shows what was freed over time and an empty state without history", async (t) => {
+  const routes = {
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "current", data: { rules: [] }, secrets: {} },
+    "/api/runtime": {},
+    "/api/stats": {
+      total: { freed_bytes: 3072, actions: 3 },
+      months: [
+        { month: "2026-02", freed_bytes: 1024, actions: 1 },
+        { month: "2026-03", freed_bytes: 2048, actions: 2 },
+      ],
+      actions: [
+        { action: "delete_files", count: 2, freed_bytes: 3072 },
+        { action: "unmonitor", count: 1, freed_bytes: 0 },
+      ],
+      providers: [{ provider: "Netflix", titles: 2, freed_bytes: 3072 }],
+      unattributed: { titles: 1, freed_bytes: 0 },
+      rules: [{ rule: "Remove", count: 3, freed_bytes: 3072 }],
+    },
+  };
+  const { dom, document, settle } = await render(routes);
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/stats";
+  await settle();
+  assert.match(document.querySelector(".figure").textContent, /3\.0 KB freed in total/);
+  const bars = [...document.querySelectorAll(".month-chart li")];
+  assert.equal(bars[1].title, "March 2026: 2.0 KB, 2 actions");
+  assert.equal(bars[0].querySelector(".month-bar span").style.height, "50%");
+  assert.match(document.querySelector("table.sr-only").textContent, /February 20261\.0 KB1/);
+  const cards = [...document.querySelectorAll(".action-card")].map((c) => c.textContent);
+  assert.match(cards[0], /Delete files2 times3\.0 KB freed/);
+  assert.match(cards[1], /Unmonitor1 timeNo space freed/);
+  const text = document.body.textContent;
+  assert.match(text, /Netflix23\.0 KB/);
+  assert.match(text, /1 title \(0 B\) had no streaming match recorded and is not attributed/);
+  assert.match(text, /Remove33\.0 KB/);
+
+  routes["/api/stats"] = { total: { freed_bytes: 0, actions: 0 }, months: [], actions: [], providers: [], rules: [] };
+  [...document.querySelectorAll(".toolbar button")].find((b) => b.textContent === "Refresh").click();
+  await settle();
+  assert.match(document.body.textContent, /No stats yet/);
+  assert.equal(document.querySelector(".figure"), null);
+});

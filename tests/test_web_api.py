@@ -180,6 +180,87 @@ def test_rescue_and_records_use_real_repository(tmp_path, monkeypatch):
         )
 
 
+def test_stats_aggregate_successful_history(tmp_path, monkeypatch):
+    from datetime import UTC, datetime
+
+    from excludarr.storage import repo as storage
+    from excludarr.storage.repo import Repo
+
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    app.state.store.update(
+        {
+            "integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}},
+            "scheduler": {"timezone": "Pacific/Auckland"},
+        },
+        "absent",
+    )
+    repo = Repo(f"sqlite:///{tmp_path}/excludarr.db")
+
+    def streaming(*names):
+        offers = [
+            {"provider_id": i, "type": "FLATRATE", "provider": n} for i, n in enumerate(names)
+        ]
+        return [{"condition": "streaming", "result": True, "observed": {"matched_offers": offers}}]
+
+    def add(at, rule, key, action, freed, ok=True, evidence=None):
+        monkeypatch.setattr(storage, "_now", lambda: at)
+        repo.history_add(rule, key, key, action, freed, ok, "", evidence=evidence)
+
+    add(
+        datetime(2026, 3, 10, tzinfo=UTC),
+        "Streamed",
+        "m:1",
+        "delete",
+        100,
+        evidence=streaming("Netflix"),
+    )
+    # Two offers of one provider count once; a second provider counts as well.
+    add(
+        datetime(2026, 3, 11, tzinfo=UTC),
+        "Streamed",
+        "m:2",
+        "delete",
+        50,
+        evidence=streaming("Netflix", "Netflix", "Disney Plus"),
+    )
+    # 23:00 UTC on the last of February is already March in Auckland.
+    add(datetime(2026, 2, 28, 23, tzinfo=UTC), "Old", "m:3", "unmonitor", 0)
+    add(datetime(2026, 1, 5, tzinfo=UTC), "Old", "m:4", "delete_files", 30)
+    add(datetime(2024, 1, 5, tzinfo=UTC), "Old", "m:5", "delete_files", 7)  # before the 12 months
+    add(datetime(2026, 3, 12, tzinfo=UTC), "Streamed", "m:6", "delete", 999, ok=False)
+    monkeypatch.setattr(storage, "_now", lambda: datetime(2026, 3, 15, 12, tzinfo=UTC))
+
+    with TestClient(app) as client:
+        bootstrap(client, app)
+        stats = client.get("/api/stats").json()
+
+    assert stats["total"] == {"freed_bytes": 187, "actions": 5}
+    months = {m["month"]: (m["freed_bytes"], m["actions"]) for m in stats["months"]}
+    assert list(months) == [f"2025-{m:02d}" for m in range(4, 13)] + [
+        "2026-01",
+        "2026-02",
+        "2026-03",
+    ]
+    assert months["2026-03"] == (150, 3)
+    assert months["2026-02"] == (0, 0)
+    assert months["2026-01"] == (30, 1)
+    assert months["2025-07"] == (0, 0)
+    assert stats["actions"] == [
+        {"action": "delete", "count": 2, "freed_bytes": 150},
+        {"action": "delete_files", "count": 2, "freed_bytes": 37},
+        {"action": "unmonitor", "count": 1, "freed_bytes": 0},
+    ]
+    assert stats["providers"] == [
+        {"provider": "Netflix", "titles": 2, "freed_bytes": 150},
+        {"provider": "Disney Plus", "titles": 1, "freed_bytes": 50},
+    ]
+    assert stats["unattributed"] == {"titles": 3, "freed_bytes": 37}
+    assert stats["rules"] == [
+        {"rule": "Streamed", "count": 2, "freed_bytes": 150},
+        {"rule": "Old", "count": 3, "freed_bytes": 37},
+    ]
+
+
 def test_storage_apis_keep_active_database_until_restart(tmp_path):
     from datetime import UTC, datetime, timedelta
 
