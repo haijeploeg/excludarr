@@ -66,10 +66,15 @@ export function bytes(n?: number | null) {
   return `${n.toFixed(n >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
-export function when(iso?: string | null) {
+/** A timestamp in the viewer's zone, or in `zone` when given (scheduled runs follow the scheduler timezone). */
+export function when(iso?: string | null, zone?: string) {
   if (!iso) return "—";
   const d = new Date(iso);
-  return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  try {
+    return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: zone });
+  } catch {
+    return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); // unknown zone name
+  }
 }
 
 export function relative(iso?: string | null) {
@@ -100,12 +105,30 @@ export const words = (v: unknown) => {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`;
 };
 
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 export function scheduleText(cron: unknown) {
   const c = String(cron || "");
-  const m = /^(\d+) (\d+) \* \* (\*|0)$/.exec(c);
   if (!c) return "No schedule of its own.";
-  const at = m ? `${m[2].padStart(2, "0")}:${m[1].padStart(2, "0")}` : "";
-  if (m) return `Runs every ${m[3] === "*" ? "day" : "Sunday"} at ${at}.`;
+  if (c === "* * * * *") return "Runs every minute.";
+  const [min, hour, dom, month, dow, extra] = c.split(" ");
+  const num = (s: string) => /^\d+$/.test(s);
+  // A step only means "every N" when N divides the range; */7 restarts every hour.
+  const step = (s: string, range: number) => {
+    const n = Number(/^\*\/(\d+)$/.exec(s)?.[1]);
+    return n && range % n === 0 ? n : 0;
+  };
+  const every = (n: number, unit: string) => (n === 1 ? unit : `${n} ${unit}s`);
+  if (dow !== undefined && extra === undefined && month === "*") {
+    const at = num(min) && num(hour) ? `${hour.padStart(2, "0")}:${min.padStart(2, "0")}` : "";
+    if (dom === "*" && dow === "*") {
+      if (hour === "*" && step(min, 60)) return `Runs every ${every(step(min, 60), "minute")}.`;
+      if (hour === "*" && num(min)) return `Runs every hour at minute ${min}.`;
+      if (min === "0" && step(hour, 24)) return `Runs every ${every(step(hour, 24), "hour")}.`;
+      if (at) return `Runs every day at ${at}.`;
+    }
+    if (at && dom === "*" && /^[0-7]$/.test(dow)) return `Runs every ${WEEKDAYS[Number(dow)]} at ${at}.`;
+    if (at && num(dom) && dow === "*") return `Runs on day ${dom} of every month at ${at}.`;
+  }
   return `Runs on the cron schedule ${c}.`;
 }
 
