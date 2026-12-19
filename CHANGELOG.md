@@ -2,6 +2,27 @@
 
 <!-- version list -->
 
+## v2.11.2 (2026-12-19)
+
+### Bug Fixes
+
+- **docker**: Install dependencies from a hash-checked lock file
+  ([`08b9063`](https://github.com/haijeploeg/excludarr/commit/08b9063a35ef7f255d80ea1ea33f649794889d66))
+
+### Build System
+
+- Resolve the lock file for Python 3.12 and newer
+  ([`c165af6`](https://github.com/haijeploeg/excludarr/commit/c165af6c541960ef582f743115c0d2c2fd89d111))
+
+### Continuous Integration
+
+- Build the UI outside the release job and scan the image
+  ([`d204044`](https://github.com/haijeploeg/excludarr/commit/d2040444283249dcf1180127aee8e5703def4866))
+
+- Replace Dependabot with Renovate
+  ([`21cf2e5`](https://github.com/haijeploeg/excludarr/commit/21cf2e58e9a65e5c554728c5249dc0769709ca9e))
+
+
 ## v2.11.1 (2026-12-19)
 
 ### Bug Fixes
