@@ -6,6 +6,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
+from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -47,6 +48,15 @@ class PasswordChange(BaseModel):
 class ConfigUpdate(BaseModel):
     revision: str = Field(max_length=64)
     patch: dict
+
+
+class ScheduleQuery(BaseModel):
+    schedules: list[Annotated[str, Field(max_length=200)]] = Field(max_length=200)
+    timezone: str | None = Field(default=None, max_length=64)
+
+
+class ActivityIds(BaseModel):
+    ids: list[int] = Field(max_length=100)  # one Activity page (`repo.history()` default)
 
 
 def create_app(
@@ -275,6 +285,25 @@ def create_app(
     def runtime_status():
         return runtime.status()
 
+    @app.post("/api/schedule/next")
+    def schedule_next(body: ScheduleQuery):
+        from excludarr.scheduling import next_occurrence
+
+        saved = store.read().data.get("scheduler") or {}
+        timezone = body.timezone or saved.get("timezone") or "UTC"
+
+        def upcoming(cron):
+            try:
+                runs, at = [], datetime.now(UTC)
+                for _ in range(3):
+                    at = next_occurrence(cron, at, timezone)
+                    runs.append(at.isoformat())
+            except (ValueError, KeyError, OSError):  # bad cron, or an unknown/odd zone name
+                return None
+            return runs
+
+        return {"next": {cron: upcoming(cron) for cron in body.schedules}}
+
     @app.get("/api/conditions")
     def conditions():
         from excludarr.conditions import LEAVES
@@ -323,6 +352,18 @@ def create_app(
 
             return redact(jsonable_encoder(document))
 
+    @app.get("/api/storage")
+    def storage():
+        from excludarr.clients.http import IntegrationError
+        from excludarr.web import service
+
+        with context() as (config, _revision, _repo):
+            try:
+                return service.storage(config)
+            except (IntegrationError, KeyError, TypeError):
+                # The Overview simply leaves the storage bar out.
+                return {"total_bytes": 0, "free_bytes": 0}
+
     @app.post("/api/rules/activate")
     def activate(body: dict):
         name, revision = body.get("name"), body.get("revision")
@@ -357,6 +398,35 @@ def create_app(
             else:
                 raise HTTPException(404, "Page not found")
             return {"items": items}
+
+    @app.post("/api/activity/status")
+    def activity_status(body: ActivityIds):
+        from excludarr.web import service
+
+        with context() as (config, _, repo):
+            return {"items": service.activity_status(config, repo, repo.history_by_ids(body.ids))}
+
+    @app.post("/api/activity/restore")
+    def activity_restore(body: dict):
+        from excludarr.locking import execution_lock
+        from excludarr.web import service
+
+        entry_id = body.get("id")
+        if not isinstance(entry_id, int) or isinstance(entry_id, bool):
+            raise ConfigError("Select an activity entry")
+        if body.get("confirmed") is not True:
+            raise ConfigError("Confirm bringing this title back before continuing")
+        with context() as (config, _, repo), execution_lock(str(repo._engine.url)):
+            entries = repo.history_by_ids([entry_id])
+            if not entries:
+                raise ConfigConflict("Activity entry not found; reload the page")
+            service.restore(config, repo, entries[0])
+        return {"ok": True}
+
+    @app.get("/api/stats")
+    def stats():
+        with context() as (config, _revision, repo):
+            return repo.stats(config.scheduler.timezone)
 
     @app.post("/api/exceptions/add")
     def add_exception(body: dict):

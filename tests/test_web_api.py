@@ -46,7 +46,7 @@ def test_web_command_allows_missing_config(tmp_path, monkeypatch):
     result = CliRunner().invoke(app, ["--config", str(tmp_path / "new.yml"), "web"])
     assert result.exit_code == 0, result.output
     assert captured["host"] == "127.0.0.1"
-    assert captured["port"] == 8989
+    assert captured["port"] == 8484
     assert captured["access_log"] is False
     assert "setup token" not in result.output.lower()
 
@@ -180,6 +180,87 @@ def test_rescue_and_records_use_real_repository(tmp_path, monkeypatch):
         )
 
 
+def test_stats_aggregate_successful_history(tmp_path, monkeypatch):
+    from datetime import UTC, datetime
+
+    from excludarr.storage import repo as storage
+    from excludarr.storage.repo import Repo
+
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    app.state.store.update(
+        {
+            "integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}},
+            "scheduler": {"timezone": "Pacific/Auckland"},
+        },
+        "absent",
+    )
+    repo = Repo(f"sqlite:///{tmp_path}/excludarr.db")
+
+    def streaming(*names):
+        offers = [
+            {"provider_id": i, "type": "FLATRATE", "provider": n} for i, n in enumerate(names)
+        ]
+        return [{"condition": "streaming", "result": True, "observed": {"matched_offers": offers}}]
+
+    def add(at, rule, key, action, freed, ok=True, evidence=None):
+        monkeypatch.setattr(storage, "_now", lambda: at)
+        repo.history_add(rule, key, key, action, freed, ok, "", evidence=evidence)
+
+    add(
+        datetime(2026, 3, 10, tzinfo=UTC),
+        "Streamed",
+        "m:1",
+        "delete",
+        100,
+        evidence=streaming("Netflix"),
+    )
+    # Two offers of one provider count once; a second provider counts as well.
+    add(
+        datetime(2026, 3, 11, tzinfo=UTC),
+        "Streamed",
+        "m:2",
+        "delete",
+        50,
+        evidence=streaming("Netflix", "Netflix", "Disney Plus"),
+    )
+    # 23:00 UTC on the last of February is already March in Auckland.
+    add(datetime(2026, 2, 28, 23, tzinfo=UTC), "Old", "m:3", "unmonitor", 0)
+    add(datetime(2026, 1, 5, tzinfo=UTC), "Old", "m:4", "delete_files", 30)
+    add(datetime(2024, 1, 5, tzinfo=UTC), "Old", "m:5", "delete_files", 7)  # before the 12 months
+    add(datetime(2026, 3, 12, tzinfo=UTC), "Streamed", "m:6", "delete", 999, ok=False)
+    monkeypatch.setattr(storage, "_now", lambda: datetime(2026, 3, 15, 12, tzinfo=UTC))
+
+    with TestClient(app) as client:
+        bootstrap(client, app)
+        stats = client.get("/api/stats").json()
+
+    assert stats["total"] == {"freed_bytes": 187, "actions": 5}
+    months = {m["month"]: (m["freed_bytes"], m["actions"]) for m in stats["months"]}
+    assert list(months) == [f"2025-{m:02d}" for m in range(4, 13)] + [
+        "2026-01",
+        "2026-02",
+        "2026-03",
+    ]
+    assert months["2026-03"] == (150, 3)
+    assert months["2026-02"] == (0, 0)
+    assert months["2026-01"] == (30, 1)
+    assert months["2025-07"] == (0, 0)
+    assert stats["actions"] == [
+        {"action": "delete", "count": 2, "freed_bytes": 150},
+        {"action": "delete_files", "count": 2, "freed_bytes": 37},
+        {"action": "unmonitor", "count": 1, "freed_bytes": 0},
+    ]
+    assert stats["providers"] == [
+        {"provider": "Netflix", "titles": 2, "freed_bytes": 150},
+        {"provider": "Disney Plus", "titles": 1, "freed_bytes": 50},
+    ]
+    assert stats["unattributed"] == {"titles": 3, "freed_bytes": 37}
+    assert stats["rules"] == [
+        {"rule": "Streamed", "count": 2, "freed_bytes": 150},
+        {"rule": "Old", "count": 3, "freed_bytes": 37},
+    ]
+
+
 def test_storage_apis_keep_active_database_until_restart(tmp_path):
     from datetime import UTC, datetime, timedelta
 
@@ -291,7 +372,7 @@ def test_list_contents_show_included_and_excluded_titles(tmp_path, respx_mock):
         assert "feed-secret" not in str(body)
         assert client.get("/api/lists/nope").status_code == 404
         # Radarr fetches feeds by Docker service name: only the key guards feeds.
-        docker = {"Host": "excludarr:8989"}
+        docker = {"Host": "excludarr:8484"}
         assert client.get("/lists/movies?apikey=feed-secret", headers=docker).status_code == 200
         assert client.get("/lists/movies?apikey=wrong", headers=docker).status_code == 401
         assert client.get("/api/auth/status", headers=docker).status_code == 400
@@ -435,3 +516,209 @@ def test_connection_check_never_sends_stored_secret_elsewhere(tmp_path, respx_mo
             )
             assert response.status_code == 422
         assert not respx_mock.calls
+
+
+def test_storage_counts_each_library_disk_once(tmp_path, respx_mock):
+    path = tmp_path / "excludarr.yml"
+    path.write_text(
+        "integrations:\n"
+        "  radarr: {url: 'http://radarr:7878', api_key: k}\n"
+        "  sonarr: {url: 'http://sonarr:8989', api_key: k}\n"
+    )
+    shared = {"path": "/media", "totalSpace": 1000, "freeSpace": 400}
+    system = {"path": "/", "totalSpace": 50, "freeSpace": 5}
+    for base, root in [
+        ("http://radarr:7878", "/media/movies"),
+        ("http://sonarr:8989", "/media/tv"),
+    ]:
+        # Free space moves between the two calls; it is still the same disk.
+        seen = shared if "radarr" in base else {**shared, "freeSpace": 399}
+        respx_mock.get(f"{base}/api/v3/diskspace").respond(200, json=[system, seen])
+        respx_mock.get(f"{base}/api/v3/rootfolder").respond(200, json=[{"path": root}])
+    app = create_app(path, start_runtime=False)
+    with TestClient(app) as client:
+        bootstrap(client, app)
+        assert client.get("/api/storage").json() == {"total_bytes": 1000, "free_bytes": 400}
+        respx_mock.get("http://radarr:7878/api/v3/diskspace").respond(500)
+        assert client.get("/api/storage").json() == {"total_bytes": 0, "free_bytes": 0}
+
+
+def test_schedule_next_lists_upcoming_runs_and_nulls_invalid_input(tmp_path):
+    from datetime import UTC, datetime
+
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    app.state.store.update(
+        {
+            "integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}},
+            "scheduler": {"timezone": "Europe/Amsterdam"},
+        },
+        "absent",
+    )
+    with TestClient(app) as client:
+        assert client.post("/api/schedule/next", json={"schedules": []}).status_code == 401
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+
+        def post(**body):
+            return client.post("/api/schedule/next", headers=headers, json=body)
+
+        result = post(schedules=["0 3 * * *", "nonsense", "0 0 30 2 *"]).json()["next"]
+        runs = [datetime.fromisoformat(r) for r in result["0 3 * * *"]]
+        assert len(runs) == 3 and runs == sorted(runs) and runs[0] > datetime.now(UTC)
+        # 03:00 in the saved Amsterdam zone is 01:00 or 02:00 UTC, never 03:00.
+        assert {r.hour for r in runs} <= {1, 2} and all(r.tzinfo for r in runs)
+        assert result["nonsense"] is None and result["0 0 30 2 *"] is None
+        utc = post(schedules=["0 3 * * *"], timezone="UTC").json()["next"]["0 3 * * *"]
+        assert {datetime.fromisoformat(r).hour for r in utc} == {3}
+        for zone in ("Mars/Olympus", "../etc/passwd", "Europe"):
+            assert post(schedules=["0 3 * * *"], timezone=zone).json() == {
+                "next": {"0 3 * * *": None}
+            }
+        assert post(schedules=["0 3 * * *"] * 201).status_code == 422
+
+
+def _activity_app(tmp_path):
+    from datetime import timedelta
+
+    from excludarr.storage.repo import Repo
+
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    app.state.store.update(
+        {
+            "integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}},
+            "profile": {"providers": ["Netflix"]},
+        },
+        "absent",
+    )
+    repo = Repo(f"sqlite:///{tmp_path}/excludarr.db")
+    day = timedelta(days=1)
+    netflix = {"id": 8, "clear_name": "Netflix", "short_name": "nfx", "monetization_types": []}
+    repo.cache_set("jw:providers:en_US", [netflix], day)
+    for tmdb, offers in ((10, [[8, "FLATRATE", None]]), (30, [])):
+        repo.cache_set(f"jw:match:v2:en_US:MOVIE:{tmdb}", f"tm{tmdb}", day)
+        repo.cache_set(f"jw:offers:v2:tm{tmdb}", [[0, 0, offers]], day)
+    proof = [
+        {
+            "condition": "streaming",
+            "result": True,
+            "observed": {"matched_offers": [{"provider_id": 8, "provider": "Netflix"}]},
+        }
+    ]
+    repo.history_add(
+        "r", "radarr:movie:1", "Still (2000)", "delete_files", 5, True, "", evidence=proof
+    )
+    repo.history_add("r", "radarr:movie:2", "Gone (2001)", "delete", 5, True, "", evidence=proof)
+    repo.history_add("r", "radarr:movie:3", "Left (2002)", "unmonitor", 0, True, "")
+    repo.history_add("r", "radarr:movie:4", "Mystery (2003)", "delete_files", 5, True, "")
+    return app, repo
+
+
+def _movie(movie_id, title, year, tmdb):
+    return {"id": movie_id, "title": title, "year": year, "tmdbId": tmdb, "monitored": False}
+
+
+MOVIES = [_movie(1, "Still", 2000, 10), _movie(3, "Left", 2002, 30), _movie(4, "Mystery", 2003, 40)]
+
+
+def test_activity_status_is_three_valued(tmp_path, respx_mock, monkeypatch):
+    from excludarr.clients import http
+
+    monkeypatch.setattr(http, "_sleep", lambda seconds: None)
+    app, _ = _activity_app(tmp_path)
+    respx_mock.get("http://radarr/api/v3/tag").respond(json=[])
+    movies = respx_mock.get("http://radarr/api/v3/movie").respond(json=MOVIES)
+    respx_mock.post("https://apis.justwatch.com/graphql").respond(400)
+    with TestClient(app) as client:
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+        records = client.get("/api/records/Activity").json()["items"]
+        ids = {r["title"]: r["id"] for r in records}
+        response = client.post(
+            "/api/activity/status", headers=headers, json={"ids": list(ids.values())}
+        )
+        assert response.status_code == 200
+        status = {s["id"]: s for s in response.json()["items"]}
+        assert status[ids["Still (2000)"]] == {
+            "id": ids["Still (2000)"],
+            "was": ["Netflix"],
+            "now": ["Netflix"],
+            "restorable": True,
+        }
+        # Removed from Radarr: current availability is unknown, never "not streaming".
+        gone = status[ids["Gone (2001)"]]
+        assert (gone["was"], gone["now"], gone["restorable"]) == (["Netflix"], None, False)
+        left = status[ids["Left (2002)"]]
+        assert (left["was"], left["now"], left["restorable"]) == (None, [], True)
+        # A failed JustWatch lookup stays unknown.
+        assert status[ids["Mystery (2003)"]]["now"] is None
+
+        # An unreachable Radarr makes everything unknown instead of failing the request.
+        movies.respond(500, text="private-key at http://radarr")
+        response = client.post(
+            "/api/activity/status", headers=headers, json={"ids": [ids["Still (2000)"]]}
+        )
+        assert response.status_code == 200
+        assert "private-key" not in response.text
+        assert response.json()["items"][0] | {"was": None} == {
+            "id": ids["Still (2000)"],
+            "was": None,
+            "now": None,
+            "restorable": None,
+        }
+        too_many = {"ids": list(range(101))}
+        assert (
+            client.post("/api/activity/status", headers=headers, json=too_many).status_code == 422
+        )
+
+
+def test_activity_restore_confirms_locks_and_monitors(tmp_path, respx_mock, monkeypatch):
+    import json
+
+    from excludarr.clients import http
+    from excludarr.locking import execution_lock
+
+    monkeypatch.setattr(http, "_sleep", lambda seconds: None)
+    app, repo = _activity_app(tmp_path)
+    respx_mock.get("http://radarr/api/v3/tag").respond(json=[])
+    respx_mock.get("http://radarr/api/v3/movie").respond(json=MOVIES)
+    respx_mock.get("http://radarr/api/v3/movie/1").respond(json=MOVIES[0])
+    update = respx_mock.put("http://radarr/api/v3/movie/1").respond(json={})
+    search = respx_mock.post("http://radarr/api/v3/command").respond(json={})
+    with TestClient(app) as client:
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+        ids = {r["title"]: r["id"] for r in client.get("/api/records/Activity").json()["items"]}
+
+        def restore(title, **extra):
+            body = {"id": ids[title], **extra}
+            return client.post("/api/activity/restore", headers=headers, json=body)
+
+        assert restore("Still (2000)").status_code == 422
+        assert restore("Still (2000)", confirmed="yes").status_code == 422
+        with execution_lock(f"sqlite:///{tmp_path}/excludarr.db"):
+            assert restore("Still (2000)", confirmed=True).status_code == 422
+        assert not update.called
+
+        gone = restore("Gone (2001)", confirmed=True)
+        assert gone.status_code == 422
+        assert gone.json()["detail"] == "No longer in Radarr; add it there"
+        missing = client.post(
+            "/api/activity/restore", headers=headers, json={"id": 999, "confirmed": True}
+        )
+        assert missing.status_code == 409
+        assert not update.called
+
+        assert restore("Still (2000)", confirmed=True).status_code == 200
+        assert json.loads(update.calls.last.request.content)["monitored"] is True
+        assert json.loads(search.calls.last.request.content) == {
+            "name": "MoviesSearch",
+            "movieIds": [1],
+        }
+        latest = repo.history(1)[0]
+        assert (latest.rule, latest.action, latest.ok) == ("Bring back", "monitor", True)
+
+        # A failing Radarr is recorded and reported without leaking the key or URL.
+        update.respond(500, text="private-key at http://radarr")
+        failed = restore("Still (2000)", confirmed=True)
+        assert failed.status_code == 422
+        assert "private-key" not in failed.text and "http://radarr" not in failed.text
+        latest = repo.history(1)[0]
+        assert latest.ok is False
+        assert "private-key" not in latest.detail and "http://radarr" not in latest.detail

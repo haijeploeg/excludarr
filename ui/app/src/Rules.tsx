@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   Ban,
@@ -21,10 +21,12 @@ import {
   bytes,
   durationText,
   itemNoun,
+  relative,
   scheduleText,
   splitDuration,
   stepText,
   sourcesFor,
+  when,
 } from "./lib";
 import { Empty, Field, Mark, Modal, Pill, Section, Segmented, Toolbar, ToolButton } from "./ui";
 import { Evidence, groupMatches, poster } from "./Library";
@@ -147,7 +149,10 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
     history.replaceState(null, "", `#/rules/${encodeURIComponent(next.name)}`);
   }
   const report = preview?.rules?.find((r: Json) => r.name === draft.name);
-  const titles = groupMatches(preview ? { rules: [report].filter(Boolean) } : null);
+  // Matches an exception protects are a Library concern: the rule would not act on them.
+  const titles = groupMatches(preview ? { rules: [report].filter(Boolean) } : null).filter(
+    (ms) => ms[0].next_step !== "protected",
+  );
   const [statusLabel, statusTone] = status(draft);
   const grace = splitDuration(draft.grace_period);
   return (
@@ -325,6 +330,7 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
             </div>
             <Sentence rule={draft} />
             <p className="meta">{scheduleText(draft.schedule)}</p>
+            <NextRuns cron={draft.schedule} timezone={doc.data.scheduler?.timezone} />
             <p className="help">
               {draft.preview !== false
                 ? "Preview only: this rule reports matches but never changes your library."
@@ -531,5 +537,43 @@ export function ScheduleFields({ value, onChange }: { value: string | undefined;
               </Field>
             )}
     </>
+  );
+}
+
+/** Next three runs per cron, from the server; a cron is missing while loading and null when invalid. */
+export function useNextRuns(schedules: string[], timezone?: string, delay = 300): Record<string, string[] | null> {
+  const [next, setNext] = useState<Record<string, string[] | null>>({});
+  const key = JSON.stringify([schedules, timezone]);
+  useEffect(() => {
+    if (!schedules.length) return;
+    let alive = true;
+    // ponytail: fetched once per change, so times go stale on a page left open; poll if that matters.
+    const t = setTimeout(
+      () =>
+        api("/schedule/next", { schedules, timezone })
+          .then((r) => alive && setNext(r.next))
+          .catch(() => {}),
+      delay,
+    );
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [key]);
+  return next;
+}
+
+export function NextRuns({ cron, timezone }: { cron: string | undefined; timezone?: string }) {
+  const runs = useNextRuns(cron ? [cron] : [], timezone)[cron || ""];
+  if (!cron || runs === undefined) return null;
+  return (
+    <p className="meta" role="status">
+      {runs
+        ? `Next: ${when(runs[0], timezone)} (${relative(runs[0])}) · ${runs
+            .slice(1)
+            .map((r) => when(r, timezone))
+            .join(" · ")}`
+        : "Not a valid schedule"}
+    </p>
   );
 }

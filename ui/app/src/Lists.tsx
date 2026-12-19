@@ -5,7 +5,7 @@ import type { Shared } from "./types";
 import { WhenBuilder } from "./conditions";
 import { Evidence } from "./Library";
 import { when as at } from "./lib";
-import { ScheduleFields } from "./Rules";
+import { NextRuns, ScheduleFields } from "./Rules";
 import { Empty, Field, Modal, Pill, Section, Segmented, Toolbar, ToolButton } from "./ui";
 
 const SOURCE_TYPES: Record<string, string> = {
@@ -14,6 +14,11 @@ const SOURCE_TYPES: Record<string, string> = {
   plex_watchlist: "Plex watchlist",
   stevenlu: "StevenLu popular movies",
 };
+
+/** The patch that saves one list. Patches merge, so a removed schedule must be an explicit null. */
+export const listPatch = (name: string, list: Json, credentials: Json = {}) => ({
+  list_proxy: { ...credentials, lists: { [name]: { ...list, schedule: list.schedule ?? null } }, sources: {} },
+});
 
 export function Lists({ doc, save, work, busy, error }: Shared & { error: string }) {
   const proxy = doc.data.list_proxy || {},
@@ -66,7 +71,7 @@ export function Lists({ doc, save, work, busy, error }: Shared & { error: string
             onSubmit={(e) => {
               e.preventDefault();
               work(async () => {
-                await save({ list_proxy: { ...credentials(), lists: { [listName]: list }, sources: {} } });
+                await save(listPatch(listName, list, credentials()));
                 setListName(null);
               });
             }}
@@ -136,6 +141,7 @@ export function Lists({ doc, save, work, busy, error }: Shared & { error: string
             </Section>
             <Section title="Refresh">
               <ScheduleFields value={list.schedule} onChange={(schedule) => setList({ ...list, schedule })} />
+              <NextRuns cron={list.schedule} timezone={doc.data.scheduler?.timezone} />
             </Section>
             <div className="form-foot">
               <button className="primary" disabled={busy}>

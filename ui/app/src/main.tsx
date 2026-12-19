@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  ChartColumn,
   Clapperboard,
   History,
   Hourglass,
+  LayoutDashboard,
   ListChecks,
   LogOut,
   Menu,
@@ -13,19 +15,24 @@ import {
 } from "lucide-react";
 import { api, setCsrf, type ConfigDocument, type Json } from "./api";
 import { Library } from "./Library";
+import { Overview } from "./Overview";
+import { usePreview } from "./preview";
 import { Rules } from "./Rules";
 import { Lists } from "./Lists";
 import { Records } from "./Records";
+import { Stats } from "./Stats";
 import { Settings, Setup } from "./Settings";
 import "./style.css";
 
 const NAV = [
+  { route: "overview", label: "Overview", icon: LayoutDashboard },
   { route: "library", label: "Library", icon: Clapperboard },
   { route: "rules", label: "Rules", icon: ListChecks },
   { route: "lists", label: "Lists", icon: Rss },
   { route: "queue", label: "Grace queue", icon: Hourglass },
   { route: "exceptions", label: "Exceptions", icon: ShieldCheck },
   { route: "activity", label: "Activity", icon: History },
+  { route: "stats", label: "Stats", icon: ChartColumn },
   {
     route: "settings",
     label: "Settings",
@@ -34,28 +41,31 @@ const NAV = [
       ["settings/connections", "Connections"],
       ["settings/streaming", "Streaming"],
       ["settings/notifications", "Notifications"],
+      ["settings/schedule", "Schedule"],
       ["settings/general", "General"],
     ],
   },
 ];
 
 const TITLES: Record<string, string> = {
+  overview: "Overview",
   library: "Library",
   rules: "Rules",
   lists: "Lists",
   queue: "Grace queue",
   exceptions: "Exceptions",
   activity: "Activity",
+  stats: "Stats",
   settings: "Settings",
 };
 
 function Logo() {
   return (
     <svg className="logo" viewBox="0 0 32 32" aria-hidden>
-      <circle cx="16" cy="16" r="15" fill="var(--brand)" />
-      <path d="M12.5 9.5v13l10-6.5z" fill="var(--header)" />
-      <path d="M8 24 24 8" stroke="var(--header)" strokeWidth="3.2" strokeLinecap="round" />
-      <path d="M8 24 24 8" stroke="var(--brand-ink)" strokeWidth="1.2" strokeLinecap="round" />
+      <g stroke="var(--brand)" strokeWidth="6.5" strokeLinecap="round">
+        <path d="M24 8 8 24" opacity="0.4" />
+        <path d="M8 8l16 16" />
+      </g>
     </svg>
   );
 }
@@ -176,6 +186,8 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
   const route = useRoute();
+  const preview = usePreview(doc.revision);
+  const [records, setRecords] = useState<Record<string, number>>({});
   async function load() {
     const s = await api("/auth/status");
     setCsrf(s.csrf || "");
@@ -190,6 +202,13 @@ function App() {
     setNotice("");
     setMenu(false);
   }, [route.join("/")]);
+  // Sidebar counts: the two record lists are cheap database reads, refreshed per navigation.
+  useEffect(() => {
+    if (!session?.authenticated || doc.revision === "absent") return;
+    Promise.all([api("/records/Grace queue"), api("/records/Exceptions")])
+      .then(([queue, exceptions]) => setRecords({ queue: queue.items.length, exceptions: exceptions.items.length }))
+      .catch(() => setRecords({}));
+  }, [route.join("/"), session?.authenticated, doc.revision]);
   useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(""), 4000);
@@ -223,8 +242,9 @@ function App() {
     );
   if (!session.authenticated) return <Auth session={session} onDone={load} />;
   const first = doc.revision === "absent";
-  const page = first ? "setup" : TITLES[route[0]] ? route[0] : "library";
-  const shared = { doc, busy, work, save, go, accept: setDoc, error };
+  const page = first ? "setup" : TITLES[route[0]] ? route[0] : "overview";
+  const counts: Record<string, number | undefined> = { ...records, library: preview?.summary?.unique_titles };
+  const shared = { doc, busy, work, save, go, accept: setDoc, notify: setNotice, error };
   document.title = `${page === "setup" ? "Setup" : TITLES[page]} · Excludarr`;
   return (
     <div className="shell">
@@ -232,7 +252,7 @@ function App() {
         <button className="icon-only menu-toggle" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           <Menu size={22} aria-hidden />
         </button>
-        <a className="brand" href="#/library">
+        <a className="brand" href="#/overview">
           <Logo />
           <span>Excludarr</span>
         </a>
@@ -261,6 +281,12 @@ function App() {
                 <a href={`#/${n.children ? n.children[0][0] : n.route}`} aria-current={page === n.route ? "page" : undefined}>
                   <n.icon size={20} aria-hidden />
                   {n.label}
+                  {!!counts[n.route] && (
+                    <span className="nav-count">
+                      {counts[n.route]}
+                      <span className="sr-only"> titles</span>
+                    </span>
+                  )}
                 </a>
                 {n.children && page === n.route && (
                   <ul>
@@ -300,10 +326,14 @@ function App() {
           <Lists {...shared} />
         ) : page === "queue" || page === "exceptions" || page === "activity" ? (
           <Records {...shared} page={page} />
+        ) : page === "stats" ? (
+          <Stats {...shared} />
         ) : page === "settings" ? (
           <Settings {...shared} section={route[1] || "connections"} />
-        ) : (
+        ) : page === "library" ? (
           <Library {...shared} />
+        ) : (
+          <Overview {...shared} />
         )}
       </main>
     </div>
