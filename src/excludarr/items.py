@@ -104,13 +104,19 @@ def build_radarr_items(radarr: RadarrClient) -> list[MediaItem]:
 
 
 def build_sonarr_items(
-    sonarr: SonarrClient, level: Literal["series", "season", "episode"]
+    sonarr: SonarrClient,
+    level: Literal["series", "season", "episode"],
+    *,
+    only: set[int] | None = None,
 ) -> list[MediaItem]:
+    """`only` limits the per-series episode and file requests to those series ids."""
     tags = sonarr.tags()
     now = _now()
     items: list[MediaItem] = []
     for s in sonarr.series():
         sid = s["id"]
+        if only is not None and sid not in only:
+            continue
         files = sonarr.episode_files(sid)
         sizes = {f["id"]: f.get("size") or 0 for f in files}
         file_added = {f["id"]: _dt(f.get("dateAdded")) for f in files}

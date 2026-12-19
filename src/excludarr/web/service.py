@@ -75,3 +75,118 @@ def storage(config):
         }
     finally:
         clients.close()
+
+
+# Actions that leave the title in Radarr/Sonarr, so monitoring it again brings it back.
+RESTORABLE = ("delete_files", "unmonitor")
+
+
+def _arr_items(clients, entries):
+    """History entries resolved to live items: None = no longer there, absent = unknown."""
+    from excludarr.items import build_radarr_items, build_sonarr_items
+
+    groups = {}
+    for entry in entries:
+        try:
+            target, kind, arr_id = entry.item_key.split(":")[:3]
+            groups.setdefault((target, kind), {})[entry.item_key] = (int(arr_id), entry.title)
+        except ValueError:
+            continue
+    found = {}
+    for (target, kind), wanted in groups.items():
+        try:
+            if target == "radarr":
+                items = build_radarr_items(clients.radarr)
+            else:
+                ids = {arr_id for arr_id, _ in wanted.values()}
+                items = build_sonarr_items(clients.sonarr, kind, only=ids)
+        except Exception:  # noqa: BLE001, S112 - an unreachable integration is unknown, not gone
+            continue
+        by_key = {item.key: item for item in items}
+        for key, (_, title) in wanted.items():
+            item = by_key.get(key)
+            # A reused id with another title is a different item, never the one acted on.
+            found[key] = item if item and item.title == title else None
+    return found
+
+
+def _was(evidence):
+    """Provider names the streaming condition recorded when the rule acted, else None."""
+    observed = [
+        e.get("observed") or {} for e in evidence or [] if e.get("condition") == "streaming"
+    ]
+    offers = [offer for o in observed for offer in o.get("matched_offers") or []]
+    # Unknown: no streaming condition, an unnamed provider, or only offers below min_quality.
+    if (
+        not observed
+        or any("provider" not in offer for offer in offers)
+        or (not offers and any(o.get("min_quality") for o in observed))
+    ):
+        return None
+    return sorted({offer["provider"] for offer in offers}, key=str.casefold)
+
+
+def activity_status(config, repo, entries):
+    clients = Clients.from_config(config)
+    try:
+        ctx = Context(config, clients, repo, datetime.now(UTC))
+        items = _arr_items(clients, entries)
+        statuses = []
+        for entry in entries:
+            item = items.get(entry.item_key)
+            now = None
+            # Without configured providers "not streaming" would be a guess: stay unknown.
+            if item is not None and config.profile.providers:
+                try:
+                    now = ctx.streaming_labels(item)
+                except Exception:  # noqa: BLE001 - one failing title stays unknown
+                    now = None
+            if not entry.ok or entry.action not in RESTORABLE:
+                restorable = False
+            elif entry.item_key not in items:
+                restorable = None
+            else:
+                restorable = item is not None and not item.monitored
+            statuses.append(
+                {"id": entry.id, "was": _was(entry.evidence), "now": now, "restorable": restorable}
+            )
+        return statuses
+    finally:
+        clients.close()
+
+
+def restore(config, repo, entry):
+    """Monitor a title again and search for it, through the normal monitor action."""
+    from excludarr.actions import execute
+    from excludarr.config import ConfigError, Rule
+    from excludarr.diagnostics import safe_error
+
+    name = entry.item_key.split(":")[0].capitalize()
+    if entry.ok and entry.action == "delete":
+        raise ConfigError(f"No longer in {name}; add it there")
+    if not entry.ok or entry.action not in RESTORABLE:
+        raise ConfigError("This action cannot be brought back")
+    clients = Clients.from_config(config)
+    try:
+        items = _arr_items(clients, [entry])
+        if entry.item_key not in items:
+            raise ConfigError(f"Cannot reach {name}; check the connection and try again")
+        item = items[entry.item_key]
+        if item is None:
+            raise ConfigError(f"No longer in {name}; add it there")
+        # ponytail: only action and search are read by execute; no real rule exists here.
+        rule = Rule.model_construct(name="Bring back", action="monitor", search=True)
+        result = execute(rule, item, Context(config, clients, repo, datetime.now(UTC)))
+        repo.history_add(
+            rule.name,
+            item.key,
+            item.title,
+            rule.action,
+            0,
+            result.ok,
+            safe_error(config, result.detail),
+        )
+        if not result.ok:
+            raise ConfigError(f"Bring back failed; check the {name} connection")
+    finally:
+        clients.close()
