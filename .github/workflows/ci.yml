@@ -24,7 +24,7 @@ jobs:
       # The image installs from requirements.lock; fail when it no longer matches pyproject.toml.
       - run: |
           pip install uv
-          uv pip compile pyproject.toml --universal --generate-hashes -q --output-file=requirements.lock
+          uv pip compile pyproject.toml --universal --python-version=3.12 --generate-hashes -q --output-file=requirements.lock
           git diff --exit-code requirements.lock
       - uses: hadolint/hadolint-action@v3.5.0
         with:
