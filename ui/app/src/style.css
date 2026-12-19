@@ -970,6 +970,10 @@ button.media-card:focus-visible .poster {
   border-radius: 50%;
   background: var(--tone);
 }
+/* Protection is not an action: a shield replaces the tone dot. */
+.poster-chip.shielded::before {
+  content: none;
+}
 .queue-why summary {
   cursor: pointer;
 }

@@ -4,7 +4,7 @@ import { api, type Json } from "./api";
 import type { Shared } from "./types";
 import { ACTIONS, bytes, relative, when } from "./lib";
 import { Empty, Mark, Pill, Section, Toolbar, ToolButton } from "./ui";
-import { groupTitles, poster } from "./Library";
+import { acts, groupTitles, poster } from "./Library";
 import { loadPreview, usePreview } from "./preview";
 
 const FREES_SPACE = new Set(["delete", "delete_files"]);
@@ -14,7 +14,7 @@ export function actionBreakdown(document: Json | null, rules: Json[]) {
   const rows = new Map<string, { titles: number; bytes: number }>();
   for (const title of groupTitles(document)) {
     const acting = title.lead;
-    if (acting.matched === false || acting.next_step === "skip") continue;
+    if (!acts(acting)) continue;
     const action = rules.find((r) => r.name === acting.rule)?.action || "";
     const row = rows.get(action) || { titles: 0, bytes: 0 };
     row.titles++;
@@ -61,6 +61,7 @@ export function Overview({ doc, work, busy, go }: Shared) {
   for (const r of data?.rules || []) for (const m of r.matches || []) if (m.poster) posters.set(m.key, m.poster);
   // Artwork of the largest matched titles; purely decorative, so it never blocks the figures.
   const art = groupTitles(data)
+    .filter((t) => t.lead.next_step !== "protected")
     .map((t) => ({ size: t.size, url: t.items.flat().find((m) => m.poster)?.poster as string | undefined }))
     .filter((t) => t.url)
     .sort((a, b) => b.size - a.size)

@@ -37,13 +37,14 @@ export const STEPS: Record<string, string> = {
   wait: "Waiting in the grace queue",
   skip: "Skipped: an earlier rule already removes it",
   preview: "Preview only",
+  protected: "Protected by an exception: never acted on",
 };
 
 /** What happens next for a match, honest about preview-only rules. */
 export function stepText(m: Json, rule?: Json) {
   if (m.matched === false) return "Unknown data: never acted on";
   const step = STEPS[m.next_step] || m.next_step || "";
-  if (rule && rule.preview !== false && m.next_step !== "skip") return `Preview only · once active: ${step.toLowerCase()}`;
+  if (rule && rule.preview !== false && m.next_step !== "skip" && m.next_step !== "protected") return `Preview only · once active: ${step.toLowerCase()}`;
   return step;
 }
 

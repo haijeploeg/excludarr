@@ -252,6 +252,95 @@ def test_exception_skips_item(env):
     [report] = engine.run(ctx, dry_run=False)
     assert [m.item.key for m in report.matches] == ["radarr:movie:2"]
     assert env["executed"] == [("r", "radarr:movie:2")]
+    assert report.protected == []
+
+
+def test_preview_reports_protected_matches_apart_from_matches(env):
+    from excludarr import reporting
+
+    env["repo"].exception_add("r", "radarr:movie:1", "M1")
+    env["repo"].exception_add("*", "radarr:movie:2", "M2")
+    env["repo"].exception_add("other", "radarr:movie:3", "M3")
+    # Excepted but not matching, and excepted with an unknown result: neither is protected.
+    env["repo"].exception_add("*", "radarr:movie:4", "M4")
+    env["repo"].exception_add("*", "radarr:movie:5", "M5")
+    rules = [rule(grace_period="7d", unless=[{"year": {"min": 2010}}])]
+    movies = [movie(1), movie(2), movie(3), movie(4, monitored=False), movie(5, year=None)]
+    [report] = engine.run(env["make"](rules, movies=movies), dry_run=True, include_protected=True)
+    assert [m.item.key for m in report.matches] == ["radarr:movie:3"]
+    assert [(m.item.key, m.next_step) for m in report.protected] == [
+        ("radarr:movie:1", "protected"),
+        ("radarr:movie:2", "protected"),
+    ]
+    assert report.unknown == set()
+    assert report.condition_counts == {"is monitored": (1, 0)}
+    doc = reporting.run_document([report], dry_run=True)
+    assert doc["summary"]["unique_titles"] == doc["summary"]["matches"] == 1
+    assert [m["key"] for m in doc["rules"][0]["matches"]] == ["radarr:movie:3"]
+    # Without the opt-in a preview does not evaluate excepted items at all.
+    [plain] = engine.run(env["make"](rules, movies=movies), dry_run=True)
+    assert plain.protected == []
+    assert reporting.run_document([plain], dry_run=True) == doc
+    assert env["repo"].queue_all() == []
+
+
+def test_real_run_never_reports_or_acts_on_protected(env):
+    env["repo"].exception_add("*", "radarr:movie:1", "M1")
+    env["repo"].exception_add("*", "radarr:movie:3", "M3")
+    rules = [rule(), rule("graced", grace_period="7d")]
+    ctx = env["make"](rules, movies=[movie(1), movie(2), movie(3)])
+    reports = engine.run(ctx, dry_run=False, include_protected=True)
+    assert all(report.protected == [] for report in reports)
+    assert env["executed"] == [("r", "radarr:movie:2")]
+    assert env["repo"].queue_all() == []
+
+
+def test_series_exception_protects_its_seasons_and_episodes(env):
+    env["repo"].exception_add("*", "sonarr:series:5", "S5")
+    env["repo"].exception_add("*", "sonarr:season:6:1", "S6-1")
+    seasons = env["make"]([rule(target="sonarr")], seasons=[season(5, 1), season(6, 1)])
+    [report] = engine.run(seasons, dry_run=True, include_protected=True)
+    assert report.matches == []
+    assert [m.item.key for m in report.protected] == ["sonarr:season:5:1", "sonarr:season:6:1"]
+    episodes = env["make"](
+        [rule(target="sonarr", level="episode")],
+        episodes=[episode(5, 1, 1), episode(6, 1, 1), episode(6, 2, 1)],
+    )
+    [report] = engine.run(episodes, dry_run=True, include_protected=True)
+    assert [m.item.key for m in report.matches] == ["sonarr:episode:6:2:1"]
+    assert [m.item.key for m in report.protected] == [
+        "sonarr:episode:5:1:1",
+        "sonarr:episode:6:1:1",
+    ]
+
+
+def test_web_preview_marks_protected_matches_with_their_exception(env, monkeypatch):
+    from types import SimpleNamespace
+
+    from excludarr.web import service
+
+    env["repo"].exception_add("*", "sonarr:series:5", "S5")
+    env["repo"].exception_add("r", "sonarr:season:5:1", "S5-1")
+    env["repo"].exception_add("other", "sonarr:season:5:1", "S5-1")
+    ctx = env["make"]([rule(target="sonarr")], seasons=[season(5, 1), season(6, 1)])
+    monkeypatch.setattr(
+        service.Clients, "from_config", lambda config: SimpleNamespace(close=lambda: None)
+    )
+    monkeypatch.setattr(service, "Context", lambda *a: ctx)
+    doc = service.preview(ctx.config, env["repo"])
+    assert doc["summary"]["unique_titles"] == doc["summary"]["matches"] == 1
+    [entry] = doc["rules"]
+    assert entry["match_count"] == 1
+    acting, protected = entry["matches"]
+    assert (acting["key"], acting["next_step"]) == ("sonarr:season:6:1", "execute")
+    assert "exceptions" not in acting
+    assert (protected["key"], protected["next_step"]) == ("sonarr:season:5:1", "protected")
+    assert protected["matched"] is True and protected["outcome"] is None
+    assert protected["exceptions"] == [
+        {"rule": "*", "item_key": "sonarr:series:5"},
+        {"rule": "r", "item_key": "sonarr:season:5:1"},
+    ]
+    assert env["executed"] == [] and env["repo"].queue_all() == []
 
 
 def test_failed_execution_stays_queued(env):

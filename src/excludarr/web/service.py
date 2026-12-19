@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from excludarr import reporting
 from excludarr.execution import execute_rules
 from excludarr.facts import Clients, Context
+from excludarr.storage.repo import ALL_RULES
 
 
 def preview(config, repo, rule=None):
@@ -15,11 +16,32 @@ def preview(config, repo, rule=None):
             Context(config, clients, repo, datetime.now(UTC)),
             dry_run=True,
             rule_names=frozenset({rule}) if rule else None,
+            include_protected=True,
         )
         doc = reporting.run_document(reports, dry_run=True, diagnostics=True)
+        # Matches an exception protects: shown, never counted in the summary or acted on.
+        exceptions = repo.exceptions_all()
+        for report, entry in zip(reports, doc["rules"], strict=True):
+            for match in report.protected:
+                item = match.item
+                keys = {item.key, f"sonarr:series:{item.arr_id}"}
+                if item.kind == "episode":
+                    keys.add(f"sonarr:season:{item.arr_id}:{item.season}")
+                entry["matches"].append(
+                    reporting.match_row(match)
+                    | {
+                        "outcome": None,
+                        "matched": True,
+                        "exceptions": [
+                            {"rule": e.rule, "item_key": e.item_key}
+                            for e in exceptions
+                            if e.rule in (ALL_RULES, report.rule.name) and e.item_key in keys
+                        ],
+                    }
+                )
         posters = {}
         for report in reports:
-            for match in report.matches:
+            for match in report.matches + report.protected:
                 images = match.item.raw.get("images", [])
                 poster = next(
                     (

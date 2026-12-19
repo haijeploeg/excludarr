@@ -94,7 +94,10 @@ const titleKey = (key: string) => {
   return arr === "sonarr" ? `sonarr:series:${id}` : key;
 };
 const isUnit = (m: Json) => m.media === "season" || m.media === "episode";
-const acts = (m: Json) => m.matched !== false && m.next_step !== "skip";
+const guarded = (m: Json) => m.next_step === "protected";
+/** A match a rule acts on: not unknown, not skipped and not protected by an exception. */
+export const acts = (m: Json) =>
+  m.matched !== false && m.next_step !== "skip" && !guarded(m);
 
 export type Title = {
   key: string;
@@ -213,6 +216,7 @@ function unitLabel(t: Title) {
 const STATES: [string, string, Tone, (m: Json) => boolean][] = [
   ["?grace", "In grace", "amber", (m) => !!m.due_at],
   ["?unknown", "Unknown", "grey", (m) => m.matched === false],
+  ["?protected", "Protected", "grey", guarded],
 ];
 
 function remembered(name: string, fallback: string) {
@@ -281,12 +285,17 @@ export function Library({ doc, work, busy, go }: Shared) {
         (!q || t.name.toLowerCase().includes(q)),
     );
   }, [data, filter, query]);
+  // A title only an exception keeps is listed under the Protected chip alone.
+  const listed = useMemo(
+    () => found.filter((t) => !t.items.flat().every(guarded)),
+    [found],
+  );
   // A title counts once, under the action of the rule that acts on it, like its poster chip.
   const chips = useMemo(() => {
     const n = new Map<string, number>();
-    for (const t of found) n.set(actionOf(t), (n.get(actionOf(t)) || 0) + 1);
+    for (const t of listed) n.set(actionOf(t), (n.get(actionOf(t)) || 0) + 1);
     return [...n].sort((a, b) => b[1] - a[1]);
-  }, [found, rules]);
+  }, [listed, rules]);
   const states = STATES.map(
     ([id, label, tone, test]) =>
       [
@@ -306,8 +315,8 @@ export function Library({ doc, work, busy, go }: Shared) {
       state
         ? state[3]
         : shown
-          ? found.filter((t) => actionOf(t) === shown)
-          : found,
+          ? listed.filter((t) => actionOf(t) === shown)
+          : listed,
       sort,
     );
   }, [found, shown, sort]);
@@ -317,6 +326,14 @@ export function Library({ doc, work, busy, go }: Shared) {
     0,
   );
   const summary = data?.summary || {};
+  // The exceptions behind the open title's protected matches, each once.
+  const shields = [
+    ...new Map(
+      (open?.items.flat() || [])
+        .flatMap((m) => (m.exceptions || []) as Json[])
+        .map((e) => [`${e.rule}\n${e.item_key}`, e]),
+    ).values(),
+  ];
   return (
     <>
       <Toolbar
@@ -430,7 +447,7 @@ export function Library({ doc, work, busy, go }: Shared) {
                   aria-pressed={!shown}
                   onClick={() => setAct("")}
                 >
-                  All <span>{found.length}</span>
+                  All <span>{listed.length}</span>
                 </button>
                 {chips.map(([a, n]) => (
                   <button
@@ -526,10 +543,16 @@ export function Library({ doc, work, busy, go }: Shared) {
                         ) : (
                           <span className="poster-empty">{t.name}</span>
                         )}
-                        <span className={`poster-chip ${toneOf(m.rule)}`}>
-                          {ACTIONS[ruleOf(m.rule)?.action]?.label ||
-                            "No action"}
-                        </span>
+                        {guarded(m) ? (
+                          <span className="poster-chip shielded">
+                            <ShieldCheck size={13} aria-hidden /> Protected
+                          </span>
+                        ) : (
+                          <span className={`poster-chip ${toneOf(m.rule)}`}>
+                            {ACTIONS[ruleOf(m.rule)?.action]?.label ||
+                              "No action"}
+                          </span>
+                        )}
                         {(due || unknownMatch) && (
                           <span className="corner">
                             {unknownMatch ? "Unknown" : relative(due)}
@@ -586,30 +609,57 @@ export function Library({ doc, work, busy, go }: Shared) {
                   </a>
                 ))}
               </p>
-              <div className="exclude-row">
-                <button
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() =>
-                    work(async () => {
-                      // The title's own key: the engine skips a series' seasons and episodes too.
-                      await api("/exceptions/add", {
-                        rule: "*",
-                        item_key: open.key,
-                        title: open.name,
-                      });
-                      setOpen(null);
-                      await loadPreview(doc.revision, true);
-                    })
-                  }
-                >
-                  <ShieldCheck size={15} aria-hidden /> Add exception
-                </button>
-                <span className="hint">
-                  Every rule skips this title from then on. Undo it on the
-                  Exceptions page.
-                </span>
-              </div>
+              {shields.length > 0 && (
+                <div className="exclude-row">
+                  <button
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      work(async () => {
+                        for (const e of shields)
+                          await api("/exceptions/remove", {
+                            rule: e.rule,
+                            item_key: e.item_key,
+                          });
+                        setOpen(null);
+                        await loadPreview(doc.revision, true);
+                      })
+                    }
+                  >
+                    <ShieldCheck size={15} aria-hidden /> Remove exception
+                  </button>
+                  <span className="hint">
+                    An exception keeps rules from acting on this title. Without
+                    it they act again from the next run.
+                  </span>
+                </div>
+              )}
+              {!open.items.flat().every(guarded) && (
+                <div className="exclude-row">
+                  <button
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      work(async () => {
+                        // The title's own key: the engine skips a series' seasons and episodes too.
+                        await api("/exceptions/add", {
+                          rule: "*",
+                          item_key: open.key,
+                          title: open.name,
+                        });
+                        setOpen(null);
+                        await loadPreview(doc.revision, true);
+                      })
+                    }
+                  >
+                    <ShieldCheck size={15} aria-hidden /> Add exception
+                  </button>
+                  <span className="hint">
+                    Every rule skips this title from then on. Undo it on the
+                    Exceptions page.
+                  </span>
+                </div>
+              )}
               {open.items.map((ms) => (
                 <section key={ms[0].key}>
                   {open.items.length > 1 && (
@@ -628,7 +678,13 @@ export function Library({ doc, work, busy, go }: Shared) {
                         >
                           {m.rule}
                         </button>
-                        <Pill tone={toneOf(m.rule)}>{m.action}</Pill>
+                        {guarded(m) ? (
+                          <Pill tone="grey">
+                            <ShieldCheck size={13} aria-hidden /> Protected
+                          </Pill>
+                        ) : (
+                          <Pill tone={toneOf(m.rule)}>{m.action}</Pill>
+                        )}
                       </header>
                       <p className="step">
                         {stepText(m, ruleOf(m.rule))}
