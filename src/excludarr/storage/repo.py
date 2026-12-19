@@ -61,6 +61,7 @@ class HistoryEntry:
     evidence: list[dict] | None = None
     size_bytes: int | None = None
     side_effect_errors: list[str] | None = None
+    id: int | None = None
 
 
 @dataclass
@@ -78,6 +79,23 @@ def _now() -> datetime:
 def _queue(r: Queue) -> QueueEntry:
     return QueueEntry(
         r.rule, r.item_key, r.title, r.size_bytes, r.enqueued_at, r.due_at, r.evidence
+    )
+
+
+def _history(r: History) -> HistoryEntry:
+    return HistoryEntry(
+        r.at,
+        r.rule,
+        r.item_key,
+        r.title,
+        r.action,
+        r.size_freed,
+        r.ok,
+        r.detail,
+        r.evidence,
+        r.size_bytes,
+        r.side_effect_errors,
+        r.id,
     )
 
 
@@ -175,22 +193,11 @@ class Repo:
             rows = s.scalars(
                 select(History).order_by(History.at.desc(), History.id.desc()).limit(limit)
             )
-            return [
-                HistoryEntry(
-                    r.at,
-                    r.rule,
-                    r.item_key,
-                    r.title,
-                    r.action,
-                    r.size_freed,
-                    r.ok,
-                    r.detail,
-                    r.evidence,
-                    r.size_bytes,
-                    r.side_effect_errors,
-                )
-                for r in rows
-            ]
+            return [_history(r) for r in rows]
+
+    def history_by_ids(self, ids: list[int]) -> list[HistoryEntry]:
+        with Session(self._engine) as s:
+            return [_history(r) for r in s.scalars(select(History).where(History.id.in_(ids)))]
 
     def cache_entry(self, key: str) -> CacheEntry | None:
         with Session(self._engine) as s:
