@@ -5,6 +5,7 @@ import {
   Clapperboard,
   ExternalLink,
   LayoutGrid,
+  ListChecks,
   ListFilter,
   RefreshCw,
   Rows3,
@@ -249,7 +250,7 @@ function links(m: Json) {
   return out;
 }
 
-export function Library({ doc, work, busy, go }: Shared) {
+export function Library({ doc, work, busy, go, notify }: Shared) {
   const rules: Json[] = doc.data.rules || [];
   const ruleOf = (name: string) => rules.find((r) => r.name === name);
   const toneOf = (rule: string): Tone =>
@@ -262,6 +263,9 @@ export function Library({ doc, work, busy, go }: Shared) {
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Title | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirm, setConfirm] = useState(false);
   const refresh = (force = true) =>
     work(() => loadPreview(doc.revision, force));
   useEffect(() => {
@@ -277,14 +281,17 @@ export function Library({ doc, work, busy, go }: Shared) {
   }
   const [act, setAct] = useState("");
   const actionOf = (t: Title) => ruleOf(t.lead.rule)?.action || "";
+  const all = useMemo(() => groupTitles(data), [data]);
+  // Derived from the loaded titles, so a key that left the data is never selected.
+  const chosen = all.filter((t) => picked.has(t.key));
   const found = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return groupTitles(data).filter(
+    return all.filter(
       (t) =>
         (!filter || t.items.flat().some((m) => m.rule === filter)) &&
         (!q || t.name.toLowerCase().includes(q)),
     );
-  }, [data, filter, query]);
+  }, [all, filter, query]);
   // A title only an exception keeps is listed under the Protected chip alone.
   const listed = useMemo(
     () => found.filter((t) => !t.items.flat().every(guarded)),
@@ -334,6 +341,51 @@ export function Library({ doc, work, busy, go }: Shared) {
         .map((e) => [`${e.rule}\n${e.item_key}`, e]),
     ).values(),
   ];
+  function select(on: boolean) {
+    setSelecting(on);
+    setPicked(new Set());
+  }
+  const toggle = (key: string) =>
+    setPicked((old) => {
+      const next = new Set(old);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const choose = (t: Title) => (selecting ? toggle(t.key) : setOpen(t));
+  const allShown = titles.every((t) => picked.has(t.key));
+  const pickShown = (on: boolean) =>
+    setPicked((old) => {
+      const next = new Set(old);
+      for (const t of titles) on ? next.add(t.key) : next.delete(t.key);
+      return next;
+    });
+  const protect = () =>
+    work(async () => {
+      setConfirm(false);
+      const failed = new Set<string>();
+      // ponytail: one request per title, in sequence; the endpoint takes one item and holds
+      // the execution lock per call. Give the API a batch form if hundreds at once get slow.
+      for (const t of chosen) {
+        try {
+          await api("/exceptions/add", {
+            rule: "*",
+            item_key: t.key,
+            title: t.name,
+          });
+        } catch {
+          failed.add(t.key);
+        }
+      }
+      const added = chosen.length - failed.size;
+      if (failed.size) setPicked(failed);
+      else select(false);
+      await loadPreview(doc.revision, true);
+      if (failed.size)
+        throw new Error(
+          `${added} of ${chosen.length} added; ${failed.size} failed and ${failed.size === 1 ? "is" : "are"} still selected.`,
+        );
+      notify(`${plural(added, "exception")} added.`);
+    });
   return (
     <>
       <Toolbar
@@ -384,6 +436,13 @@ export function Library({ doc, work, busy, go }: Shared) {
               label="Table"
               pressed={view === "table"}
               onClick={() => pick("table")}
+            />
+            <ToolButton
+              icon={ListChecks}
+              label="Select"
+              pressed={selecting}
+              disabled={!all.length}
+              onClick={() => select(!selecting)}
             />
           </>
         }
@@ -484,6 +543,16 @@ export function Library({ doc, work, busy, go }: Shared) {
                 <table>
                   <thead>
                     <tr>
+                      {selecting && (
+                        <th>
+                          <input
+                            type="checkbox"
+                            aria-label="Select all shown titles"
+                            checked={allShown}
+                            onChange={() => pickShown(!allShown)}
+                          />
+                        </th>
+                      )}
                       <th>Title</th>
                       <th>Rules</th>
                       <th>Next step</th>
@@ -495,12 +564,22 @@ export function Library({ doc, work, busy, go }: Shared) {
                       <tr
                         key={t.key}
                         className="media-card"
-                        onClick={() => setOpen(t)}
+                        onClick={() => choose(t)}
                       >
+                        {selecting && (
+                          <td>
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${t.name}`}
+                              checked={picked.has(t.key)}
+                              onChange={() => toggle(t.key)}
+                              onClick={(e) => e.stopPropagation()}
+                            />
+                          </td>
+                        )}
                         <td>
-                          <button className="link" onClick={() => setOpen(t)}>
-                            {t.name}
-                          </button>{" "}
+                          {/* The click bubbles to the row, which opens or selects the title. */}
+                          <button className="link">{t.name}</button>{" "}
                           <span className="hint">{unitLabel(t)}</span>
                           <Providers title={t} />
                         </td>
@@ -531,13 +610,23 @@ export function Library({ doc, work, busy, go }: Shared) {
                   const due = all.find((x) => x.due_at)?.due_at;
                   const unknownMatch = all.some((x) => x.matched === false);
                   const unit = unitLabel(t);
+                  // A checkbox cannot live inside a button: in selection mode the card is its label.
+                  const Card = selecting ? "label" : "button";
                   return (
-                    <button
+                    <Card
                       className="media-card"
                       key={t.key}
-                      onClick={() => setOpen(t)}
+                      onClick={selecting ? undefined : () => setOpen(t)}
                     >
                       <span className="poster">
+                        {selecting && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${t.name}`}
+                            checked={picked.has(t.key)}
+                            onChange={() => toggle(t.key)}
+                          />
+                        )}
                         {img ? (
                           <img src={poster(img)} alt="" loading="lazy" />
                         ) : (
@@ -573,14 +662,55 @@ export function Library({ doc, work, busy, go }: Shared) {
                           {[...new Set(all.map((x) => x.rule))].join(", ")}
                         </span>
                       </span>
-                    </button>
+                    </Card>
                   );
                 })}
               </div>
             )}
           </>
         )}
+        {chosen.length > 0 && (
+          <div className="select-bar" role="group" aria-label="Selection">
+            <strong role="status">{chosen.length} selected</strong>
+            <button disabled={allShown} onClick={() => pickShown(true)}>
+              Select all shown
+            </button>
+            <button onClick={() => setPicked(new Set())}>Clear</button>
+            <button
+              className="primary"
+              disabled={busy}
+              onClick={() => setConfirm(true)}
+            >
+              <ShieldCheck size={15} aria-hidden /> Add exception
+            </button>
+          </div>
+        )}
       </div>
+      <Modal
+        open={confirm}
+        onClose={() => setConfirm(false)}
+        title={`Protect ${plural(chosen.length, "title")} from every rule?`}
+        footer={
+          <>
+            <button onClick={() => setConfirm(false)}>Cancel</button>
+            <button className="primary" disabled={busy} onClick={protect}>
+              Add {plural(chosen.length, "exception")}
+            </button>
+          </>
+        }
+      >
+        <p>
+          {chosen
+            .slice(0, 5)
+            .map((t) => t.name)
+            .join(", ")}
+          {chosen.length > 5 && ` and ${chosen.length - 5} more`}
+        </p>
+        <p className="hint">
+          Every rule skips these titles from then on. Undo it on the Exceptions
+          page.
+        </p>
+      </Modal>
       <Modal
         open={!!open}
         onClose={() => setOpen(null)}

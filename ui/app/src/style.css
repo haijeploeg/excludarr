@@ -875,6 +875,46 @@ button.media-card {
 button.media-card:hover:not(:disabled) {
   background: none;
 }
+/* Selection mode: a card is the label of its checkbox, so a click anywhere toggles it. */
+label.media-card {
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+}
+.poster input[type="checkbox"] {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+}
+label.media-card .poster-chip {
+  max-width: calc(100% - 48px);
+}
+label.media-card:has(:checked) .poster {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+/* In flow at the end of the content: it floats while scrolling and never covers the last row. */
+.select-bar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 24px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 10px 24px var(--shade-2);
+}
+.select-bar strong {
+  margin-right: auto;
+}
 .poster {
   position: relative;
   display: block;

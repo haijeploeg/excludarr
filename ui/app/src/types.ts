@@ -6,4 +6,6 @@ export type Shared = {
   save: (patch: Json) => Promise<ConfigDocument>;
   go: (route: string) => void;
   accept: (doc: ConfigDocument) => void;
+  /** Show a short success message that dismisses itself. */
+  notify: (message: string) => void;
 };
