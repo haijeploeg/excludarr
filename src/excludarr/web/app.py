@@ -423,6 +423,11 @@ def create_app(
             service.restore(config, repo, entries[0])
         return {"ok": True}
 
+    @app.get("/api/stats")
+    def stats():
+        with context() as (config, _revision, repo):
+            return repo.stats(config.scheduler.timezone)
+
     @app.post("/api/exceptions/add")
     def add_exception(body: dict):
         from excludarr.locking import execution_lock
