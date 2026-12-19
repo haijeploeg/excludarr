@@ -605,3 +605,56 @@ test("overview is the landing page and sums up what the rules will do", async (t
   assert.equal(document.querySelectorAll(".media-card").length, 3);
   assert.equal(calls.filter((c) => c.url === "/api/preview").length, 1);
 });
+
+test("activity shows was and now streaming and confirms bringing a title back", async (t) => {
+  const row = { rule: "Streaming", action: "delete_files", ok: true, detail: "", size_freed: 0 };
+  const { dom, document, calls, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "current", data: { rules: [{ name: "Streaming" }] }, secrets: {} },
+    "/api/runtime": {},
+    "/api/records/Activity": {
+      items: [
+        { ...row, id: 1, title: "Left", at: "2026-01-01T00:00:00Z" },
+        { ...row, id: 2, title: "Still", at: "2026-01-01T00:00:00Z" },
+        { ...row, id: 3, title: "Mystery", at: "2026-01-01T00:00:00Z" },
+      ],
+    },
+    "/api/activity/status": {
+      items: [
+        { id: 1, was: ["Netflix"], now: [], restorable: true },
+        { id: 2, was: ["Netflix"], now: ["Netflix"], restorable: false },
+        { id: 3, was: null, now: null, restorable: null },
+      ],
+    },
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/activity";
+  await settle();
+  const status = calls.find((c) => c.url === "/api/activity/status");
+  assert.deepEqual(JSON.parse(status.options.body), { ids: [1, 2, 3] });
+  const [left, still, mystery] = document.querySelectorAll("tbody tr");
+  assert.match(left.textContent, /Was on Netflix · no longer streaming/);
+  assert.match(still.textContent, /Was on Netflix · now on Netflix/);
+  // Unknown is its own state: the amber dashed mark, never "not streaming".
+  assert.ok(mystery.querySelector(".mark.unknown"));
+  assert.match(mystery.textContent, /Unknown/);
+  assert.doesNotMatch(mystery.textContent, /not streaming|no longer/i);
+  assert.equal(still.querySelector("button"), null);
+  assert.equal(mystery.querySelector("button"), null);
+
+  const loads = () => calls.filter((c) => c.url === "/api/records/Activity").length;
+  const before = loads();
+  left.querySelector("button").click();
+  await settle();
+  assert.match(document.querySelector("dialog").textContent, /This starts a download/);
+  assert.equal(calls.filter((c) => c.url === "/api/activity/restore").length, 0);
+  [...document.querySelectorAll("dialog button")]
+    .find((b) => b.textContent === "Bring back")
+    .click();
+  await settle();
+  const restore = calls.filter((c) => c.url === "/api/activity/restore");
+  assert.equal(restore.length, 1);
+  assert.deepEqual(JSON.parse(restore[0].options.body), { id: 1, confirmed: true });
+  assert.equal(loads(), before + 1);
+  assert.equal(document.querySelector("dialog"), null);
+});

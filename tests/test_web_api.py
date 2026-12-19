@@ -435,3 +435,151 @@ def test_connection_check_never_sends_stored_secret_elsewhere(tmp_path, respx_mo
             )
             assert response.status_code == 422
         assert not respx_mock.calls
+
+
+def _activity_app(tmp_path):
+    from datetime import timedelta
+
+    from excludarr.storage.repo import Repo
+
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    app.state.store.update(
+        {
+            "integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}},
+            "profile": {"providers": ["Netflix"]},
+        },
+        "absent",
+    )
+    repo = Repo(f"sqlite:///{tmp_path}/excludarr.db")
+    day = timedelta(days=1)
+    netflix = {"id": 8, "clear_name": "Netflix", "short_name": "nfx", "monetization_types": []}
+    repo.cache_set("jw:providers:en_US", [netflix], day)
+    for tmdb, offers in ((10, [[8, "FLATRATE", None]]), (30, [])):
+        repo.cache_set(f"jw:match:v2:en_US:MOVIE:{tmdb}", f"tm{tmdb}", day)
+        repo.cache_set(f"jw:offers:v2:tm{tmdb}", [[0, 0, offers]], day)
+    proof = [
+        {
+            "condition": "streaming",
+            "result": True,
+            "observed": {"matched_offers": [{"provider_id": 8, "provider": "Netflix"}]},
+        }
+    ]
+    repo.history_add(
+        "r", "radarr:movie:1", "Still (2000)", "delete_files", 5, True, "", evidence=proof
+    )
+    repo.history_add("r", "radarr:movie:2", "Gone (2001)", "delete", 5, True, "", evidence=proof)
+    repo.history_add("r", "radarr:movie:3", "Left (2002)", "unmonitor", 0, True, "")
+    repo.history_add("r", "radarr:movie:4", "Mystery (2003)", "delete_files", 5, True, "")
+    return app, repo
+
+
+def _movie(movie_id, title, year, tmdb):
+    return {"id": movie_id, "title": title, "year": year, "tmdbId": tmdb, "monitored": False}
+
+
+MOVIES = [_movie(1, "Still", 2000, 10), _movie(3, "Left", 2002, 30), _movie(4, "Mystery", 2003, 40)]
+
+
+def test_activity_status_is_three_valued(tmp_path, respx_mock, monkeypatch):
+    from excludarr.clients import http
+
+    monkeypatch.setattr(http, "_sleep", lambda seconds: None)
+    app, _ = _activity_app(tmp_path)
+    respx_mock.get("http://radarr/api/v3/tag").respond(json=[])
+    movies = respx_mock.get("http://radarr/api/v3/movie").respond(json=MOVIES)
+    respx_mock.post("https://apis.justwatch.com/graphql").respond(400)
+    with TestClient(app) as client:
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+        records = client.get("/api/records/Activity").json()["items"]
+        ids = {r["title"]: r["id"] for r in records}
+        response = client.post(
+            "/api/activity/status", headers=headers, json={"ids": list(ids.values())}
+        )
+        assert response.status_code == 200
+        status = {s["id"]: s for s in response.json()["items"]}
+        assert status[ids["Still (2000)"]] == {
+            "id": ids["Still (2000)"],
+            "was": ["Netflix"],
+            "now": ["Netflix"],
+            "restorable": True,
+        }
+        # Removed from Radarr: current availability is unknown, never "not streaming".
+        gone = status[ids["Gone (2001)"]]
+        assert (gone["was"], gone["now"], gone["restorable"]) == (["Netflix"], None, False)
+        left = status[ids["Left (2002)"]]
+        assert (left["was"], left["now"], left["restorable"]) == (None, [], True)
+        # A failed JustWatch lookup stays unknown.
+        assert status[ids["Mystery (2003)"]]["now"] is None
+
+        # An unreachable Radarr makes everything unknown instead of failing the request.
+        movies.respond(500, text="private-key at http://radarr")
+        response = client.post(
+            "/api/activity/status", headers=headers, json={"ids": [ids["Still (2000)"]]}
+        )
+        assert response.status_code == 200
+        assert "private-key" not in response.text
+        assert response.json()["items"][0] | {"was": None} == {
+            "id": ids["Still (2000)"],
+            "was": None,
+            "now": None,
+            "restorable": None,
+        }
+        too_many = {"ids": list(range(101))}
+        assert (
+            client.post("/api/activity/status", headers=headers, json=too_many).status_code == 422
+        )
+
+
+def test_activity_restore_confirms_locks_and_monitors(tmp_path, respx_mock, monkeypatch):
+    import json
+
+    from excludarr.clients import http
+    from excludarr.locking import execution_lock
+
+    monkeypatch.setattr(http, "_sleep", lambda seconds: None)
+    app, repo = _activity_app(tmp_path)
+    respx_mock.get("http://radarr/api/v3/tag").respond(json=[])
+    respx_mock.get("http://radarr/api/v3/movie").respond(json=MOVIES)
+    respx_mock.get("http://radarr/api/v3/movie/1").respond(json=MOVIES[0])
+    update = respx_mock.put("http://radarr/api/v3/movie/1").respond(json={})
+    search = respx_mock.post("http://radarr/api/v3/command").respond(json={})
+    with TestClient(app) as client:
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+        ids = {r["title"]: r["id"] for r in client.get("/api/records/Activity").json()["items"]}
+
+        def restore(title, **extra):
+            body = {"id": ids[title], **extra}
+            return client.post("/api/activity/restore", headers=headers, json=body)
+
+        assert restore("Still (2000)").status_code == 422
+        assert restore("Still (2000)", confirmed="yes").status_code == 422
+        with execution_lock(f"sqlite:///{tmp_path}/excludarr.db"):
+            assert restore("Still (2000)", confirmed=True).status_code == 422
+        assert not update.called
+
+        gone = restore("Gone (2001)", confirmed=True)
+        assert gone.status_code == 422
+        assert gone.json()["detail"] == "No longer in Radarr; add it there"
+        missing = client.post(
+            "/api/activity/restore", headers=headers, json={"id": 999, "confirmed": True}
+        )
+        assert missing.status_code == 409
+        assert not update.called
+
+        assert restore("Still (2000)", confirmed=True).status_code == 200
+        assert json.loads(update.calls.last.request.content)["monitored"] is True
+        assert json.loads(search.calls.last.request.content) == {
+            "name": "MoviesSearch",
+            "movieIds": [1],
+        }
+        latest = repo.history(1)[0]
+        assert (latest.rule, latest.action, latest.ok) == ("Bring back", "monitor", True)
+
+        # A failing Radarr is recorded and reported without leaking the key or URL.
+        update.respond(500, text="private-key at http://radarr")
+        failed = restore("Still (2000)", confirmed=True)
+        assert failed.status_code == 422
+        assert "private-key" not in failed.text and "http://radarr" not in failed.text
+        latest = repo.history(1)[0]
+        assert latest.ok is False
+        assert "private-key" not in latest.detail and "http://radarr" not in latest.detail

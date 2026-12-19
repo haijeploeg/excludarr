@@ -49,6 +49,10 @@ class ConfigUpdate(BaseModel):
     patch: dict
 
 
+class ActivityIds(BaseModel):
+    ids: list[int] = Field(max_length=100)  # one Activity page (`repo.history()` default)
+
+
 def create_app(
     config_path: Path,
     *,
@@ -357,6 +361,30 @@ def create_app(
             else:
                 raise HTTPException(404, "Page not found")
             return {"items": items}
+
+    @app.post("/api/activity/status")
+    def activity_status(body: ActivityIds):
+        from excludarr.web import service
+
+        with context() as (config, _, repo):
+            return {"items": service.activity_status(config, repo, repo.history_by_ids(body.ids))}
+
+    @app.post("/api/activity/restore")
+    def activity_restore(body: dict):
+        from excludarr.locking import execution_lock
+        from excludarr.web import service
+
+        entry_id = body.get("id")
+        if not isinstance(entry_id, int) or isinstance(entry_id, bool):
+            raise ConfigError("Select an activity entry")
+        if body.get("confirmed") is not True:
+            raise ConfigError("Confirm bringing this title back before continuing")
+        with context() as (config, _, repo), execution_lock(str(repo._engine.url)):
+            entries = repo.history_by_ids([entry_id])
+            if not entries:
+                raise ConfigConflict("Activity entry not found; reload the page")
+            service.restore(config, repo, entries[0])
+        return {"ok": True}
 
     @app.post("/api/exceptions/add")
     def add_exception(body: dict):
