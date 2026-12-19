@@ -532,4 +532,9 @@ start in preview, and CLI/shell/daemon use the same file without a rebuild.
 ## Web interface
 
 Run `excludarr --config ./excludarr.yml web` for browser setup and management.
+
+![Overview: reclaimable space, what each action touches and what leaves next](docs/demo/web-overview.png)
+
+![Library: every matched title as a poster, with the action named on it](docs/demo/web-library.png)
+
 See [web setup, security and development](docs/web-ui.md). Existing CLI, daemon and cron use remain available.
