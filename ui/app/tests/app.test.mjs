@@ -50,6 +50,97 @@ test("authenticated fresh install opens real setup and empty provider state", as
   assert.ok(document.querySelector("input[type=url]") === null);
   dom.window.close();
 });
+test("library selects several titles and adds exceptions for them, reporting failures", async (t) => {
+  const movie = (id, title) => ({
+    key: `radarr:movie:${id}`,
+    title,
+    size_bytes: 1,
+    rule: "Movies",
+  });
+  const { dom, document, calls, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: { rules: [{ name: "Movies" }] },
+      secrets: {},
+    },
+    "/api/runtime": {},
+    "/api/preview": {
+      rules: [
+        {
+          name: "Movies",
+          matches: [movie(1, "Alpha"), movie(2, "Bravo"), movie(3, "Charlie")],
+        },
+      ],
+      summary: {},
+    },
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/library";
+  await settle();
+  const button = (text) =>
+    [...document.querySelectorAll("button")].find(
+      (b) => b.textContent.trim() === text,
+    );
+  const bar = () => document.querySelector(".select-bar");
+  const checked = () =>
+    [...document.querySelectorAll(".media-card input:checked")].map((c) =>
+      c.getAttribute("aria-label"),
+    );
+  assert.equal(document.querySelector(".media-card input"), null);
+  button("Select").click();
+  await settle();
+  assert.equal(bar(), null);
+  const cards = document.querySelectorAll("label.media-card");
+  cards[0].click();
+  cards[1].click();
+  await settle();
+  // A click selects instead of opening the details.
+  assert.equal(document.querySelector("dialog"), null);
+  assert.deepEqual(checked(), ["Select Alpha", "Select Bravo"]);
+  assert.match(bar().textContent, /^2 selected/);
+  button("Select all shown").click();
+  await settle();
+  assert.match(bar().textContent, /^3 selected/);
+  button("Add exception").click();
+  await settle();
+  assert.match(
+    document.querySelector("dialog").textContent,
+    /Protect 3 titles from every rule\?.*Alpha, Bravo, Charlie/,
+  );
+  assert.equal(calls.some((c) => c.url === "/api/exceptions/add"), false);
+  const fetch = dom.window.fetch;
+  dom.window.fetch = (url, options) =>
+    options?.body?.includes("radarr:movie:2")
+      ? (calls.push({ url, options }),
+        Promise.resolve({ ok: false, json: async () => ({ detail: "No" }) }))
+      : fetch(url, options);
+  button("Add 3 exceptions").click();
+  await settle();
+  const added = () =>
+    calls
+      .filter((c) => c.url === "/api/exceptions/add")
+      .map((c) => JSON.parse(c.options.body));
+  assert.deepEqual(added(), [
+    { rule: "*", item_key: "radarr:movie:1", title: "Alpha" },
+    { rule: "*", item_key: "radarr:movie:2", title: "Bravo" },
+    { rule: "*", item_key: "radarr:movie:3", title: "Charlie" },
+  ]);
+  assert.match(document.body.textContent, /2 of 3 added; 1 failed/);
+  // The failed title stays selected for another try.
+  assert.deepEqual(checked(), ["Select Bravo"]);
+  assert.match(bar().textContent, /^1 selected/);
+  dom.window.fetch = fetch;
+  button("Add exception").click();
+  await settle();
+  button("Add 1 exception").click();
+  await settle();
+  assert.equal(added().length, 4);
+  assert.match(document.body.textContent, /1 exception added/);
+  assert.equal(bar(), null);
+  assert.equal(button("Select").getAttribute("aria-pressed"), "false");
+  assert.equal(document.querySelector(".media-card input"), null);
+});
 test("library starts empty and never inserts prototype titles", async () => {
   const { dom, document } = await render({
     "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
