@@ -523,11 +523,6 @@ configuration through environment variables are gone.
 
 </details>
 
-## ⚠️ Not yet verified
-
-Adding items to the Plex "Leaving Soon" collection hasn't been tested against a real Plex
-server yet. Try it on a few items, with a long `grace_period`, before relying on it.
-
 ## 🤝 Contributing
 
 See [DEVELOPER.md](.github/DEVELOPER.md) for running tests, the demo recording and how releases
