@@ -65,7 +65,7 @@ Edit `docs/demo/demo.tape` to change the script and `docs/demo/excludarr.yml` fo
 
 ## Commits and releases
 
-Work lands on `develop`: open PRs (Dependabot included) against `develop`, where lint and
+Work lands on `develop`: open PRs (Renovate included) against `develop`, where lint and
 tests run but nothing is released. To release, open a PR from `develop` into `main` and merge
 it with **Create a merge commit**. Never rebase-merge that PR: a merge commit keeps the
 `develop` commits unchanged on `main`, so the next release PR contains only new work and

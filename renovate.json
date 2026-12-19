@@ -1,0 +1,37 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "docker:pinDigests",
+    ":semanticCommitTypeAll(fix)",
+    ":semanticCommitScope(deps)"
+  ],
+  "baseBranchPatterns": ["develop"],
+  "timezone": "Europe/Amsterdam",
+  "schedule": ["before 6am on monday"],
+  "minimumReleaseAge": "7 days",
+  "rangeStrategy": "replace",
+  "lockFileMaintenance": { "enabled": true },
+  "pip-compile": { "managerFilePatterns": ["/^requirements\\.lock$/"] },
+  "packageRules": [
+    {
+      "description": "One weekly PR with every update; its fix(deps) commit ships in the next release.",
+      "matchPackageNames": ["*"],
+      "groupName": "dependencies"
+    },
+    {
+      "description": "The runtime image stays on a Python version the CI test matrix covers; bump both by hand.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["python"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
+      "description": "Only even (LTS) Node majors.",
+      "matchDatasources": ["docker", "node-version"],
+      "matchPackageNames": ["node"],
+      "allowedVersions": "/^\\d*[02468]($|[.-])/"
+    }
+  ]
+}

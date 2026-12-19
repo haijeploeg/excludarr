@@ -9,11 +9,14 @@ RUN npm run build
 FROM python:3.14-alpine
 
 WORKDIR /build
+# Exact, hash-checked dependency versions: the image is reproducible and Renovate bumps the lock.
+COPY requirements.lock ./
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 COPY pyproject.toml README.md ./
 COPY src ./src
 COPY --from=web /app/src/excludarr/web/static ./src/excludarr/web/static
 # hadolint ignore=DL3018
-RUN pip install --no-cache-dir . && rm -rf /build \
+RUN pip install --no-cache-dir --no-deps . && pip check && rm -rf /build \
     && apk add --no-cache su-exec \
     && adduser -D -H -u 1000 excludarr
 
