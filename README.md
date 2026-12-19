@@ -9,7 +9,7 @@
 [![PyPI downloads](https://img.shields.io/pypi/dm/excludarr)](https://pypi.org/project/excludarr/)
 [![License](https://img.shields.io/github/license/haijeploeg/excludarr)](LICENSE)
 
-![Excludarr demo](docs/demo/demo.gif)
+![The Excludarr overview: reclaimable space, what each action touches and what leaves next](docs/demo/web-overview.png)
 
 </div>
 
@@ -17,19 +17,41 @@ Already paying for Netflix? Then you don't need that movie on your disk too. Exc
 your library against your streaming services, your watch history and your requests, and
 deletes, unmonitors, monitors, tags or import-excludes whatever matches your rules. 🧹
 
-## ✨ Features
-
-- 📺 **Streaming aware**: knows what's on your streaming services in your country, via JustWatch.
-- 🧩 **Composable rules**: nest `any`, `all` and `not` freely, and list exceptions under `unless`.
-- 👀 **Watch history** (optional): "not watched for 60 days", "fully watched", "watched by Alice", via Tautulli.
-- 🙋 **Requests** (optional): "requested by Bob", or "the requester watched it a month ago", via Seerr.
-- 🛟 **Safe by default**: new rules only preview. Then a grace period, a Plex "Leaving Soon" collection and a rescue command.
-- 🎯 **Season and episode rules** for Sonarr, not just whole series.
-- 🔒 **Library actions require known data**: an unknown rule result never executes an action.
-- 📋 **[Filtered import lists](docs/list-proxy.md)**: serve feeds to Radarr/Sonarr; configure whether unknown filter results are included or excluded.
-- 🐳 **Runs anywhere**: one-shot CLI, legacy cron, or a [single daemon](docs/daemon.md) with per-list/per-rule cron schedules.
+Use it in the browser or from the command line. Both use the same `excludarr.yml`, so you
+can switch at any time.
 
 ## 🚀 Quick start
+
+### 🖥️ In the browser
+
+```yaml
+services:
+  excludarr:
+    image: ghcr.io/haijeploeg/excludarr
+    ports:
+      - 8484:8484
+    environment:
+      EXCLUDARR_ALLOWED_HOSTS: "localhost your-server"   # hostnames you browse to
+    volumes:
+      - ./config:/config               # excludarr.yml, web-auth.json, database
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+```
+
+Open http://your-server:8484, create a password with the setup code from `docker logs`, connect
+Radarr and Sonarr and build your rules in the browser. It writes `/config/excludarr.yml` for you.
+The container drops to `PUID:PGID` (default `1000:1000`).
+
+No Docker? `pip install excludarr`, run `excludarr web` and open http://127.0.0.1:8484.
+
+![Library: every matched title as a poster, with the action named on it](docs/demo/web-library.png)
+
+See [web setup and security](docs/web-ui.md) for reverse proxies, allowed hosts and hardening.
+
+### ⌨️ From the command line
+
+![Excludarr CLI demo](docs/demo/demo.gif)
 
 **1. Install**
 
@@ -70,106 +92,34 @@ excludarr preview                         # matching items, sizes and reasons
 **4. Let it act.** Happy with the preview? Set `preview: false` on the rule and run
 `excludarr run`. 🎉
 
-## 🐳 Docker
+## ✨ Features
 
-The image starts the web interface by default. Open http://your-server:8989, create a password
-with the setup code from `docker logs` and set everything up in the browser; it writes
-`/config/excludarr.yml` for you. The container drops to `PUID:PGID` (default `1000:1000`).
+- 🖥️ **[Web interface](docs/web-ui.md)**: set up connections, build rules and review every match as a poster wall.
+- 📺 **Streaming aware**: knows what's on your streaming services in your country, via JustWatch.
+- 🧩 **Composable rules**: nest `any`, `all` and `not` freely, and list exceptions under `unless`.
+- 👀 **Watch history** (optional): "not watched for 60 days", "fully watched", "watched by Alice", via Tautulli.
+- 🙋 **Requests** (optional): "requested by Bob", or "the requester watched it a month ago", via Seerr.
+- 🛟 **Safe by default**: new rules only preview. Then a grace period, a Plex "Leaving Soon" collection and a rescue command.
+- 🎯 **Season and episode rules** for Sonarr, not just whole series.
+- 🔒 **Library actions require known data**: an unknown rule result never executes an action.
+- 📋 **[Filtered import lists](docs/list-proxy.md)**: serve feeds to Radarr/Sonarr; configure whether unknown filter results are included or excluded.
+- 🐳 **Runs anywhere**: one-shot CLI, legacy cron, or a [single daemon](docs/daemon.md) with per-list/per-rule cron schedules.
 
-```yaml
-services:
-  excludarr:
-    image: ghcr.io/haijeploeg/excludarr
-    ports:
-      - 8989:8989
-    environment:
-      EXCLUDARR_ALLOWED_HOSTS: "localhost your-server"   # hostnames you browse to
-    volumes:
-      - ./config:/config               # excludarr.yml, web-auth.json, database
-    security_opt:
-      - no-new-privileges:true
-    restart: unless-stopped
-```
+## 🛟 Safety first
 
-Prefer cron and YAML only? Run without the web interface:
+Excludarr deletes things, so it starts out cautious:
 
-```yaml
-services:
-  excludarr:
-    image: ghcr.io/haijeploeg/excludarr
-    environment:
-      CRON_MODE: "true"                # run on a schedule (daily at 02:00 by default)
-      RADARR_API_KEY: your-api-key
-    volumes:
-      - ./config:/config               # excludarr.yml, optional crontab, database
-```
+1. 👁️ **Preview.** New rules have `preview: true`. They only report what they would do: matching
+   items, total size, and how many items each condition matched (or couldn't tell).
+2. ⏳ **Grace.** Set `preview: false` and a `grace_period`. Matches go into a queue
+   (`excludarr queue`) and, if you like, a Plex "Leaving Soon" collection. When the grace period
+   ends, each item is checked again, and only items that still match are acted on. Changed your
+   mind? `excludarr rescue KEY --rule NAME --once` (or `--forever`).
+3. 🤖 **Automatic.** With `preview: false` and no grace period, matches are acted on at every run.
+   Everything ends up in `excludarr history`.
 
-One-off commands work too:
-
-```bash
-docker run --rm -v ./config:/config ghcr.io/haijeploeg/excludarr preview
-```
-
-<details>
-<summary>Custom schedule</summary>
-
-Put a `crontab` in `/config`. cron starts jobs without the container environment, so source
-`/etc/excludarr/env.sh` first. To see the output in `docker logs`, send it to `/proc/1/fd/1`:
-
-```text
-0 2 * * * . /etc/excludarr/env.sh && excludarr run -y > /proc/1/fd/1 2>&1
-```
-
-</details>
-
-## Filtered list proxy
-
-Filter source lists **before** Radarr/Sonarr import titles. Sources include Trakt
-Popular/Trending, saved lists and Watchlist; StevenLu; Plex Watchlist; and TMDB
-Popular/Trending, saved lists and collections. The same sources also power the
-`in_list` rule condition; `list_proxy.api_key` is only needed to serve feeds.
-
-See the **[list proxy setup guide](docs/list-proxy.md)** for credentials, a minimal
-config, CLI and Docker startup, exact feed URLs, output meanings and troubleshooting.
-Start with [the minimal two-feed config](.examples/list-proxy-quickstart.yml);
-[the complete source example](.examples/list-proxy-example.yml) is a reference for
-adding more sources.
-
-`excludarr lists refresh` updates stored feeds and exits. `excludarr serve` stays
-running and serves them under `/lists/NAME?apikey=YOUR_FEED_KEY`; it does not refresh
-them. Run both independently, with the same config and database. The guide's Docker
-example uses a server container and an hourly refresh container.
-
-## Daemon and scheduling
-
-Run `excludarr daemon` for one persistent process serving feeds and executing
-individual list/rule cron schedules. Existing preview and grace settings remain
-in force. Inspect local results with `excludarr schedule status`.
-
-See [the daemon setup and migration guide](docs/daemon.md),
-[the complete scheduled config](.examples/daemon-example.yml) and
-[the one-container Compose example](.examples/daemon-compose.yml).
-The separate `serve` and cron workflow remains available.
-
-## 🔔 Notifications
-
-Excludarr sends one summary per event per run through [Apprise](https://github.com/caronc/apprise/wiki),
-so Discord, Telegram, ntfy, Pushover, email, Slack, Gotify and many more work.
-Each channel picks its events: `leaving_soon`, `action_done`, `action_failed`,
-`left_queue`, `run_failed` and `list_failed`. Previews and dry runs send nothing.
-
-```yaml
-notifications:
-  phone:                                   # id: lowercase letters, digits and dashes
-    name: My phone
-    service: telegram                      # only used for help text in the web UI
-    apprise_url: ${TELEGRAM_APPRISE_URL}   # e.g. tgram://bot_token/chat_id
-    events: [leaving_soon, action_failed, run_failed]
-    enabled: true
-```
-
-`excludarr notifications test` sends a test message to every enabled channel
-(`--name phone` for one). Channels can also be managed under **Settings → Notifications**.
+When a lookup fails or data is missing, the condition counts as unknown, and unknown never
+leads to an action.
 
 ## 🍳 Recipes
 
@@ -303,21 +253,111 @@ anything that run.
 
 More examples are in [`.examples/excludarr-example.yml`](.examples/excludarr-example.yml).
 
-## 🛟 Safety first
+## ⏰ Running on a schedule
 
-Excludarr deletes things, so it starts out cautious:
+Prefer cron and YAML only? Run the image without the web interface:
 
-1. 👁️ **Preview.** New rules have `preview: true`. They only report what they would do: matching
-   items, total size, and how many items each condition matched (or couldn't tell).
-2. ⏳ **Grace.** Set `preview: false` and a `grace_period`. Matches go into a queue
-   (`excludarr queue`) and, if you like, a Plex "Leaving Soon" collection. When the grace period
-   ends, each item is checked again, and only items that still match are acted on. Changed your
-   mind? `excludarr rescue KEY --rule NAME --once` (or `--forever`).
-3. 🤖 **Automatic.** With `preview: false` and no grace period, matches are acted on at every run.
-   Everything ends up in `excludarr history`.
+```yaml
+services:
+  excludarr:
+    image: ghcr.io/haijeploeg/excludarr
+    environment:
+      CRON_MODE: "true"                # run on a schedule (daily at 02:00 by default)
+      RADARR_API_KEY: your-api-key
+    volumes:
+      - ./config:/config               # excludarr.yml, optional crontab, database
+```
 
-When a lookup fails or data is missing, the condition counts as unknown, and unknown never
-leads to an action.
+One-off commands work too:
+
+```bash
+docker run --rm -v ./config:/config ghcr.io/haijeploeg/excludarr preview
+```
+
+<details>
+<summary>Custom schedule</summary>
+
+Put a `crontab` in `/config`. cron starts jobs without the container environment, so source
+`/etc/excludarr/env.sh` first. To see the output in `docker logs`, send it to `/proc/1/fd/1`:
+
+```text
+0 2 * * * . /etc/excludarr/env.sh && excludarr run -y > /proc/1/fd/1 2>&1
+```
+
+</details>
+
+### Daemon
+
+Run `excludarr daemon` for one persistent process serving feeds and executing
+individual list/rule cron schedules. Existing preview and grace settings remain
+in force. Inspect local results with `excludarr schedule status`.
+
+See [the daemon setup and migration guide](docs/daemon.md),
+[the complete scheduled config](.examples/daemon-example.yml) and
+[the one-container Compose example](.examples/daemon-compose.yml).
+The separate `serve` and cron workflow remains available.
+
+## 📋 Filtered list proxy
+
+Filter source lists **before** Radarr/Sonarr import titles. Sources include Trakt
+Popular/Trending, saved lists and Watchlist; StevenLu; Plex Watchlist; and TMDB
+Popular/Trending, saved lists and collections. The same sources also power the
+`in_list` rule condition; `list_proxy.api_key` is only needed to serve feeds.
+
+See the **[list proxy setup guide](docs/list-proxy.md)** for credentials, a minimal
+config, CLI and Docker startup, exact feed URLs, output meanings and troubleshooting.
+Start with [the minimal two-feed config](.examples/list-proxy-quickstart.yml);
+[the complete source example](.examples/list-proxy-example.yml) is a reference for
+adding more sources.
+
+`excludarr lists refresh` updates stored feeds and exits. `excludarr serve` stays
+running and serves them under `/lists/NAME?apikey=YOUR_FEED_KEY`; it does not refresh
+them. Run both independently, with the same config and database. The guide's Docker
+example uses a server container and an hourly refresh container.
+
+## 🔔 Notifications
+
+Excludarr sends one summary per event per run through [Apprise](https://github.com/caronc/apprise/wiki),
+so Discord, Telegram, ntfy, Pushover, email, Slack, Gotify and many more work.
+Each channel picks its events: `leaving_soon`, `action_done`, `action_failed`,
+`left_queue`, `run_failed` and `list_failed`. Previews and dry runs send nothing.
+
+```yaml
+notifications:
+  phone:                                   # id: lowercase letters, digits and dashes
+    name: My phone
+    service: telegram                      # only used for help text in the web UI
+    apprise_url: ${TELEGRAM_APPRISE_URL}   # e.g. tgram://bot_token/chat_id
+    events: [leaving_soon, action_failed, run_failed]
+    enabled: true
+```
+
+`excludarr notifications test` sends a test message to every enabled channel
+(`--name phone` for one). Channels can also be managed under **Settings → Notifications**.
+
+## 🎚️ Minimum streaming quality
+
+Set `min_quality` inside a streaming condition to require `sd`, `hd` or `4k`:
+
+```yaml
+when:
+  streaming:
+    providers: [Netflix]
+    monetization: [flatrate]
+    min_quality: hd
+```
+
+These are minimums: `hd` accepts HD and 4K. Without `min_quality`, availability
+matching stays unchanged. The provider, monetization and quality must belong to
+the same offer; a 4K purchase cannot qualify an SD subscription. For a season,
+every selected episode must meet the minimum. Rules run manually or by the daemon
+use the same condition. Preview shows the minimum and qualifying offer quality.
+
+Missing or unfamiliar quality makes an otherwise eligible offer unknown. Unknown
+streaming cannot establish a destructive match, including under `not`. JustWatch
+reports catalog quality, not the quality available to your account or device.
+There are no separate 720p/1080p, HDR or audio thresholds. On upgrade, offers are
+refetched once as needed; existing title matches and cache expiry settings stay.
 
 ## 📖 Reference
 
@@ -483,30 +523,6 @@ configuration through environment variables are gone.
 
 </details>
 
-## Minimum streaming quality
-
-Set `min_quality` inside a streaming condition to require `sd`, `hd` or `4k`:
-
-```yaml
-when:
-  streaming:
-    providers: [Netflix]
-    monetization: [flatrate]
-    min_quality: hd
-```
-
-These are minimums: `hd` accepts HD and 4K. Without `min_quality`, availability
-matching stays unchanged. The provider, monetization and quality must belong to
-the same offer; a 4K purchase cannot qualify an SD subscription. For a season,
-every selected episode must meet the minimum. Rules run manually or by the daemon
-use the same condition. Preview shows the minimum and qualifying offer quality.
-
-Missing or unfamiliar quality makes an otherwise eligible offer unknown. Unknown
-streaming cannot establish a destructive match, including under `not`. JustWatch
-reports catalog quality, not the quality available to your account or device.
-There are no separate 720p/1080p, HDR or audio thresholds. On upgrade, offers are
-refetched once as needed; existing title matches and cache expiry settings stay.
-
 ## ⚠️ Not yet verified
 
 Adding items to the Plex "Leaving Soon" collection hasn't been tested against a real Plex
@@ -517,7 +533,7 @@ server yet. Try it on a few items, with a long `grace_period`, before relying on
 See [DEVELOPER.md](.github/DEVELOPER.md) for running tests, the demo recording and how releases
 work.
 
-## Development integration environment
+### Development integration environment
 
 The repository includes a [disposable full-suite development stack](dev/README.md)
 with real Radarr, Sonarr, Plex, Tautulli and Seerr, generated test clips and repeatable
@@ -528,13 +544,3 @@ Use `make` to list development shortcuts, `make dev ARGS="preview"` to run the C
 inside the stack, and `make dev-shell` for an interactive shell. See the stack guide
 for one-time setup and manual scenarios. Edit `dev/excludarr.yml` directly; all rules
 start in preview, and CLI/shell/daemon use the same file without a rebuild.
-
-## Web interface
-
-Run `excludarr --config ./excludarr.yml web` for browser setup and management.
-
-![Overview: reclaimable space, what each action touches and what leaves next](docs/demo/web-overview.png)
-
-![Library: every matched title as a poster, with the action named on it](docs/demo/web-library.png)
-
-See [web setup, security and development](docs/web-ui.md). Existing CLI, daemon and cron use remain available.
