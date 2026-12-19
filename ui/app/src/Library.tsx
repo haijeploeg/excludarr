@@ -135,6 +135,40 @@ export function groupTitles(document: Json | null): Title[] {
   });
 }
 
+/** The streaming services a title was found on, over all its seasons and episodes. */
+export function providersOf(title: Title): string[] {
+  const names = title.items
+    .flat()
+    .flatMap((m) => m.evidence || [])
+    .flatMap((e: Json) => e.observed?.matched_offers || [])
+    .map((o: Json) => o.provider)
+    .filter(Boolean);
+  return [...new Set<string>(names)].sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base" }),
+  );
+}
+
+/** Neutral pills: where the title streams. At most three, the rest behind "+N". */
+function Providers({ title }: { title: Title }) {
+  const names = providersOf(title);
+  if (!names.length) return null;
+  return (
+    <span className="pills providers">
+      {names.slice(0, 3).map((name) => (
+        <span className="pill provider" key={name}>
+          {name}
+        </span>
+      ))}
+      {names.length > 3 && (
+        <span className="pill provider" title={names.join(", ")}>
+          <span aria-hidden>+{names.length - 3}</span>
+          <span className="sr-only">{names.slice(3).join(", ")}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 export const SORTS: Record<string, string> = {
   "": "Rule order",
   title: "Title",
@@ -451,6 +485,7 @@ export function Library({ doc, work, busy, go }: Shared) {
                             {t.name}
                           </button>{" "}
                           <span className="hint">{unitLabel(t)}</span>
+                          <Providers title={t} />
                         </td>
                         <td>
                           <span className="pills">
@@ -510,6 +545,7 @@ export function Library({ doc, work, busy, go }: Shared) {
                             {t.key.startsWith("sonarr") ? "series" : "movie"}
                           </span>
                         </span>
+                        <Providers title={t} />
                         <span className="rules-line">
                           {[...new Set(all.map((x) => x.rule))].join(", ")}
                         </span>

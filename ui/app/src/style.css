@@ -1008,6 +1008,23 @@ button.media-card:focus-visible .poster {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Streaming services carry no tone: a tone means an action. */
+.providers {
+  gap: 4px;
+  margin: 4px 0;
+  min-width: 0;
+}
+.pill.provider {
+  display: block;
+  max-width: 100%;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 22px;
+  background: var(--panel-2);
+  color: var(--ink-2);
+  border-color: var(--line);
+}
 
 .details {
   display: grid;
