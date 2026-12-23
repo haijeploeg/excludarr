@@ -223,7 +223,11 @@ export function Records({ page, work, busy }: Shared & { page: keyof typeof PAGE
           </>
         }
       >
-        <p>Monitor it again and search for it now. This starts a download.</p>
+        <p>
+          {restore?.restore
+            ? `Add it to ${restore.item_key.startsWith("radarr") ? "Radarr" : "Sonarr"} again in ${restore.restore.rootFolderPath} with the same quality profile and search for it now. This starts a download.`
+            : "Monitor it again and search for it now. This starts a download."}
+        </p>
       </Modal>
     </>
   );

@@ -190,3 +190,30 @@ def test_global_exception_applies_to_every_rule(repo):
     repo.exception_add("r1", "radarr:movie:2", "Other")
     assert repo.exceptions_for("r1") == {"radarr:movie:1", "radarr:movie:2"}
     assert repo.exceptions_for("rule-added-later") == {"radarr:movie:1"}
+
+
+def test_history_restore_migration_keeps_existing_rows(tmp_path):
+    import sqlite3
+
+    from alembic import command
+    from alembic.config import Config
+
+    from excludarr.storage.repo import MIGRATIONS
+
+    path = tmp_path / "old.db"
+    url = f"sqlite:///{path}"
+    cfg = Config()
+    cfg.set_main_option("script_location", MIGRATIONS)
+    cfg.set_main_option("sqlalchemy.url", url)
+    command.upgrade(cfg, "0006")
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "INSERT INTO history (at, rule, item_key, title, action, size_freed, ok, detail)"
+            " VALUES ('2026-01-01', 'r', 'k', 'Old', 'delete', 5, 1, '')"
+        )
+    repo = Repo(url)
+    repo.history_add("r", "k2", "New", "delete", 5, True, "", restore={"tmdbId": 1})
+    assert [(e.title, e.restore) for e in repo.history()] == [
+        ("New", {"tmdbId": 1}),
+        ("Old", None),
+    ]

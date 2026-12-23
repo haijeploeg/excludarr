@@ -63,6 +63,7 @@ class HistoryEntry:
     size_bytes: int | None = None
     side_effect_errors: list[str] | None = None
     id: int | None = None
+    restore: dict | None = None
 
 
 @dataclass
@@ -97,6 +98,7 @@ def _history(r: History) -> HistoryEntry:
         r.size_bytes,
         r.side_effect_errors,
         r.id,
+        r.restore,
     )
 
 
@@ -183,11 +185,13 @@ class Repo:
         evidence: list[dict] | None = None,
         size_bytes: int | None = None,
         side_effect_errors: list[str] | None = None,
+        restore: dict | None = None,
     ) -> None:
         with Session(self._engine) as s, s.begin():
             s.add(History(at=_now(), rule=rule, item_key=item_key, title=title, action=action,
                           size_freed=size_freed, ok=ok, detail=detail, evidence=evidence,
-                          size_bytes=size_bytes, side_effect_errors=side_effect_errors))  # fmt: skip
+                          size_bytes=size_bytes, side_effect_errors=side_effect_errors,
+                          restore=restore))  # fmt: skip
 
     def history(self, limit: int = 100) -> list[HistoryEntry]:
         with Session(self._engine) as s:

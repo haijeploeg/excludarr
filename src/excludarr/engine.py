@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any
 
-from excludarr.actions import ActionResult, execute
+from excludarr.actions import ActionResult, execute, readd_fields
 from excludarr.conditions import LEAVES, All, Any_, Evidence, describe, evaluate, leaves
 from excludarr.config import Rule
 from excludarr.diagnostics import safe_error
@@ -282,6 +282,7 @@ def run(
             evidence=[asdict(entry) for entry in m.evidence],
             size_bytes=m.item.size_bytes,
             side_effect_errors=res.side_effect_errors,
+            restore=readd_fields(m.item) if res.ok and rule.action == "delete" else None,
         )
         report.executed.append((m, res))
         if res.ok and rule.action in REMOVING:
