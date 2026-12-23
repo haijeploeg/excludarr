@@ -1,0 +1,17 @@
+{{- $name := include "excludarr.fullname" . -}}
+Open Excludarr:
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ . }}
+{{- end }}
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $name }} 8484:{{ .Values.service.port }}
+  http://localhost:8484
+{{- end }}
+
+The first visit asks for a setup code. It is in the log:
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ $name }} | grep -i "setup code"
+{{- if not .Values.persistence.enabled }}
+
+WARNING: persistence is off; settings and history are lost when the pod is replaced.
+{{- end }}
