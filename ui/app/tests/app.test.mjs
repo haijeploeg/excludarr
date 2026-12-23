@@ -955,6 +955,7 @@ test("activity shows was and now streaming and confirms bringing a title back", 
         { ...row, id: 1, title: "Left", at: "2026-01-01T00:00:00Z" },
         { ...row, id: 2, title: "Still", at: "2026-01-01T00:00:00Z" },
         { ...row, id: 3, title: "Mystery", at: "2026-01-01T00:00:00Z" },
+        { ...row, id: 4, title: "Removed", action: "delete", item_key: "radarr:movie:4", restore: { rootFolderPath: "/movies" }, at: "2026-01-01T00:00:00Z" },
       ],
     },
     "/api/activity/status": {
@@ -962,6 +963,7 @@ test("activity shows was and now streaming and confirms bringing a title back", 
         { id: 1, was: ["Netflix"], now: [], restorable: true },
         { id: 2, was: ["Netflix"], now: ["Netflix"], restorable: false },
         { id: 3, was: null, now: null, restorable: null },
+        { id: 4, was: ["Netflix"], now: [], restorable: true },
       ],
     },
   });
@@ -969,8 +971,8 @@ test("activity shows was and now streaming and confirms bringing a title back", 
   dom.window.location.hash = "#/activity";
   await settle();
   const status = calls.find((c) => c.url === "/api/activity/status");
-  assert.deepEqual(JSON.parse(status.options.body), { ids: [1, 2, 3] });
-  const [left, still, mystery] = document.querySelectorAll("tbody tr");
+  assert.deepEqual(JSON.parse(status.options.body), { ids: [1, 2, 3, 4] });
+  const [left, still, mystery, removed] = document.querySelectorAll("tbody tr");
   assert.match(left.textContent, /Was on Netflix · no longer streaming/);
   assert.match(still.textContent, /Was on Netflix · now on Netflix/);
   // Unknown is its own state: the amber dashed mark, never "not streaming".
@@ -982,6 +984,12 @@ test("activity shows was and now streaming and confirms bringing a title back", 
 
   const loads = () => calls.filter((c) => c.url === "/api/records/Activity").length;
   const before = loads();
+  // A title that was removed is added again, and the dialog says where.
+  removed.querySelector("button").click();
+  await settle();
+  assert.match(document.querySelector("dialog").textContent, /Add it to Radarr again in \/movies/);
+  [...document.querySelectorAll("dialog button")].find((b) => b.textContent === "Cancel").click();
+  await settle();
   left.querySelector("button").click();
   await settle();
   assert.match(document.querySelector("dialog").textContent, /This starts a download/);

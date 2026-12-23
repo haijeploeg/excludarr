@@ -16,6 +16,15 @@ class RadarrClient:
     def get_movie(self, movie_id: int) -> dict:
         return self.http.get(f"/movie/{movie_id}")
 
+    def add_movie(self, movie: dict) -> dict:
+        return self.http.post("/movie", json=movie)
+
+    def root_folders(self) -> list[str]:
+        return [f["path"] for f in self.http.get("/rootfolder")]
+
+    def quality_profile_ids(self) -> set[int]:
+        return {p["id"] for p in self.http.get("/qualityprofile")}
+
     def tags(self) -> dict[int, str]:
         return {t["id"]: t["label"] for t in self.http.get("/tag")}
 

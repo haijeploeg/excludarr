@@ -28,6 +28,37 @@ def _add_tag(cur: dict, tag_id: int) -> dict | None:
     return None if tag_id in tags else {**cur, "tags": [*tags, tag_id]}
 
 
+# The parts of a movie or series that Radarr and Sonarr need to add it again as it was.
+READD_FIELDS = (
+    "title",
+    "year",
+    "tmdbId",
+    "imdbId",
+    "tvdbId",
+    "rootFolderPath",
+    "path",  # the folder can differ from the title; kept files are only found there
+    "qualityProfileId",
+    "languageProfileId",
+    "minimumAvailability",
+    "seriesType",
+    "seasonFolder",
+    "tags",
+)
+
+
+def readd_fields(item: MediaItem) -> dict | None:
+    """Stored with a removal so it can be undone; None for units that stay in Sonarr."""
+    if item.kind not in ("movie", "series"):
+        return None
+    fields = {k: item.raw[k] for k in READD_FIELDS if item.raw.get(k) is not None}
+    if item.kind == "series":
+        fields["seasons"] = [
+            {"seasonNumber": s["seasonNumber"], "monitored": bool(s.get("monitored"))}
+            for s in item.raw.get("seasons", [])
+        ]
+    return fields
+
+
 # Updates always start from the current object, never the build-time `item.raw`
 # snapshot: several items (or rules) can touch one movie/series in a single run.
 def _radarr(rule: Rule, item: MediaItem, ctx: Context) -> tuple[int, str]:
