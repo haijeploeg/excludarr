@@ -1,0 +1,15 @@
+apiVersion: v2
+name: excludarr
+description: Rule engine for Radarr and Sonarr, with a web interface
+type: application
+# The release workflow sets both to the released version (helm package --version --app-version).
+version: 0.0.0
+appVersion: latest
+home: https://github.com/haijeploeg/excludarr
+icon: https://raw.githubusercontent.com/haijeploeg/excludarr/main/ui/app/public/favicon.svg
+sources:
+  - https://github.com/haijeploeg/excludarr
+keywords: [radarr, sonarr, plex, justwatch, media]
+maintainers:
+  - name: haijeploeg
+    url: https://github.com/haijeploeg
