@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.3.0 (2026-12-24)
+
+### Features
+
+- **ui**: Add a Run now button to rules
+  ([`04cf681`](https://github.com/haijeploeg/excludarr/commit/04cf6816cf2bc0eacb710cb2d7851619afc87541))
+
+
 ## v3.2.0 (2026-12-24)
 
 ### Documentation
