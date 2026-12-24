@@ -50,11 +50,13 @@ export function Overview({ doc, work, busy, go }: Shared) {
   // Same count as the Library page: titles a rule could not decide on.
   const unknown = (data?.rules || []).reduce((n: number, r: Json) => n + (r.diagnostics?.unknown_count || 0), 0);
   const previewOnly = rules.filter((r) => r.preview !== false).length;
+  const now = summary.estimated_now_bytes || 0;
   const later = summary.estimated_after_grace_bytes || 0;
+  const queued = summary.estimated_in_queue_bytes || 0;
   const total = disk?.total_bytes || 0;
   const used = total - (disk?.free_bytes || 0);
   // What the rules free comes out of the used part.
-  const freed = Math.min(used, (summary.estimated_now_bytes || 0) + later);
+  const freed = Math.min(used, now + later);
   const titleTotal = rows.reduce((n, [, row]) => n + row.titles, 0) || 1;
   // Grace-queue records carry no artwork; the preview knows the same items by key.
   const posters = new Map<string, string>();
@@ -98,10 +100,12 @@ export function Overview({ doc, work, busy, go }: Shared) {
             {data ? (
               <>
                 <h1 className="figure">
-                  <span className="figure-value">{bytes(summary.estimated_now_bytes || 0)}</span> reclaimable now
+                  <span className="figure-value">{bytes(now + later)}</span> reclaimable
                 </h1>
                 <p className="stats" role="status">
-                  {later > 0 && <>{bytes(later)} more after the grace period · </>}
+                  {bytes(now)} ready now · {bytes(queued)} in the grace queue · {bytes(later - queued)} not queued yet
+                </p>
+                <p className="stats">
                   <strong>{plural(summary.unique_titles || 0, "title")}</strong> matched by {plural(rules.length, "rule")}
                   {unknown > 0 && (
                     <>

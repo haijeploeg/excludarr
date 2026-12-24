@@ -484,8 +484,11 @@ export function Library({ doc, work, busy, go, notify }: Shared) {
                 {titles.length} {titles.length === 1 ? "title" : "titles"}
               </strong>{" "}
               · {matchCount} rule {matchCount === 1 ? "match" : "matches"} ·{" "}
-              {bytes(summary.estimated_now_bytes)} reclaimable now ·{" "}
-              {bytes(summary.estimated_after_grace_bytes)} after grace
+              {bytes(
+                (summary.estimated_now_bytes || 0) +
+                  (summary.estimated_after_grace_bytes || 0),
+              )}{" "}
+              reclaimable
               {unknown > 0 && (
                 <>
                   {" "}

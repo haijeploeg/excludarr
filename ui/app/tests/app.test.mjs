@@ -845,7 +845,7 @@ test("overview is the landing page and sums up what the rules will do", async (t
         // Movie 1 is already removed by the earlier rule, so it counts once, under delete.
         { name: "Pause", matches: [movie(1, "Pause", "skip", 2048), movie(3, "Pause", "preview", 512)] },
       ],
-      summary: { unique_titles: 3, estimated_now_bytes: 2048, estimated_after_grace_bytes: 1024 },
+      summary: { unique_titles: 3, estimated_now_bytes: 2048, estimated_after_grace_bytes: 1024, estimated_in_queue_bytes: 0 },
     },
     "/api/records/Grace queue": {
       items: [{ rule: "Remove", item_key: "radarr:movie:9", title: "Waiting movie", due_at: null, size_bytes: 10 }],
@@ -856,8 +856,8 @@ test("overview is the landing page and sums up what the rules will do", async (t
   t.after(() => dom.window.close());
   await settle();
   const text = document.body.textContent;
-  assert.match(document.querySelector(".figure").textContent, /2\.0 KB reclaimable now/);
-  assert.match(text, /1\.0 KB more after the grace period/);
+  assert.match(document.querySelector(".figure").textContent, /3\.0 KB reclaimable/);
+  assert.match(text, /2\.0 KB ready now · 0 B in the grace queue · 1\.0 KB not queued yet/);
   assert.match(text, /1 of 2 rules is preview only/);
   const cards = [...document.querySelectorAll(".action-card")].map((c) => c.textContent);
   assert.match(cards[0], /Delete files2 titles3\.0 KB freed/);
@@ -874,6 +874,38 @@ test("overview is the landing page and sums up what the rules will do", async (t
   await settle();
   assert.equal(document.querySelectorAll(".media-card").length, 3);
   assert.equal(calls.filter((c) => c.url === "/api/preview").length, 1);
+});
+
+test("the Active checkbox previews, confirms and deactivates a rule", async (t) => {
+  const rule = { name: "Remove", target: "radarr", action: "delete_files", grace_period: "14d", when: { has_file: true }, preview: true };
+  const config = (preview) => ({ revision: "current", data: { rules: [{ ...rule, preview }] }, secrets: {} });
+  const { dom, document, calls, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": config(true),
+    "/api/runtime": {},
+    "/api/preview": { revision: "current", rules: [{ name: "Remove", matches: [] }], summary: {} },
+    "/api/rules/activate": config(false),
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/rules/Remove";
+  await settle();
+  const active = () => [...document.querySelectorAll(".side-panel .check")].find((l) => l.textContent === "Active").querySelector("input");
+  const activations = () => calls.filter((c) => c.url === "/api/rules/activate");
+  assert.equal(active().checked, false);
+  active().click();
+  await settle();
+  assert.match(document.body.textContent, /Activate this rule\?/);
+  assert.equal(activations().length, 0);
+  assert.equal(active().checked, false);
+  [...document.querySelectorAll("button")].find((b) => b.textContent === "Activate").click();
+  await settle();
+  assert.deepEqual(JSON.parse(activations()[0].options.body), { name: "Remove", revision: "current", confirmed: true });
+  assert.equal(active().checked, true);
+  active().click();
+  await settle();
+  const patch = calls.filter((c) => c.options.method === "PATCH").at(-1);
+  assert.equal(JSON.parse(patch.options.body).patch.rules[0].preview, true);
+  assert.equal(active().checked, false);
 });
 
 test("schedule settings list every rule and list in plain words with the next run", async (t) => {

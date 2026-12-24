@@ -62,14 +62,15 @@ def run_document(
     reports: list[RuleReport], *, dry_run: bool, sort: str | None = None, diagnostics: bool = False
 ) -> dict[str, Any]:
     doc = document("preview" if dry_run else "run")
-    titles, now, later = estimated_savings(reports)
+    titles, now, waiting, unqueued = estimated_savings(reports)
     rules = []
     attempted = [result for report in reports for _, result in report.executed]
     doc["summary"] = {
         "unique_titles": titles,
         "matches": sum(len(report.matches) for report in reports),
         "estimated_now_bytes": now,
-        "estimated_after_grace_bytes": later,
+        "estimated_after_grace_bytes": waiting + unqueued,
+        "estimated_in_queue_bytes": waiting,
         "size_freed_bytes": sum(result.size_freed for result in attempted),
         "failed": sum(not result.ok for result in attempted),
         "cleanup_warnings": sum(bool(result.side_effect_errors) for result in attempted)

@@ -141,12 +141,33 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
     setPreview(null);
   }
   async function persist(next = draft) {
+    // The server only accepts a changed rule in preview mode; it needs a new activation.
+    if (dirty && next.preview === false) {
+      next = { ...next, preview: true };
+      setDraft(next);
+    }
     const list = [...rules];
     const i = index ?? list.length;
     list[i] = next;
     await save({ rules: list });
     setIndex(i);
     history.replaceState(null, "", `#/rules/${encodeURIComponent(next.name)}`);
+  }
+  async function saveAndPreview() {
+    await persist();
+    setPreview(await api("/preview", { rule: draft.name }));
+  }
+  function toggleActive(active: boolean) {
+    work(async () => {
+      if (active) {
+        await saveAndPreview();
+        setConfirm("activate");
+      } else {
+        // Deactivate the saved rule only; unsaved edits stay in the form.
+        await persist({ ...saved, preview: true });
+        setDraft({ ...draft, preview: true });
+      }
+    });
   }
   const report = preview?.rules?.find((r: Json) => r.name === draft.name);
   // Matches an exception protects are a Library concern: the rule would not act on them.
@@ -314,7 +335,7 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
           </Section>
           <Section title="Schedule">
             <ScheduleFields value={draft.schedule} onChange={(schedule) => change({ schedule })} />
-            <Field label="Enabled">
+            <Field label="Enabled" help="Turn this off to pause the rule. The Active checkbox decides whether it may change your library.">
               <label className="check">
                 <input type="checkbox" checked={draft.enabled !== false} onChange={(e) => change({ enabled: e.target.checked })} />
                 Run this rule
@@ -331,9 +352,18 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
             <Sentence rule={draft} />
             <p className="meta">{scheduleText(draft.schedule)}</p>
             <NextRuns cron={draft.schedule} timezone={doc.data.scheduler?.timezone} />
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={draft.preview === false}
+                disabled={busy || !draft.name}
+                onChange={(e) => toggleActive(e.target.checked)}
+              />
+              <strong>Active</strong>
+            </label>
             <p className="help">
               {draft.preview !== false
-                ? "Preview only: this rule reports matches but never changes your library."
+                ? "Preview only: this rule reports matches but never changes your library. Turning on Active saves it and shows the matches before you confirm."
                 : draft.enabled === false
                   ? "Paused: activated, but scheduled runs skip it."
                   : "Active: scheduled runs perform the action after the grace period."}
@@ -343,12 +373,7 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
                 type="button"
                 className="primary"
                 disabled={busy || !draft.name}
-                onClick={() =>
-                  work(async () => {
-                    await persist();
-                    setPreview(await api("/preview", { rule: draft.name }));
-                  })
-                }
+                onClick={() => work(saveAndPreview)}
               >
                 <Play size={16} aria-hidden /> Save and preview
               </button>
@@ -356,7 +381,7 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
                 Save
               </button>
             </div>
-            <p className="meta">{dirty ? "Unsaved changes." : preview ? "Preview reflects the saved rule." : "Saved."}</p>
+            <p className="meta">{busy ? "Working…" : dirty ? (saved?.preview === false ? "Unsaved changes. Saving returns this rule to preview only until you activate it again." : "Unsaved changes.") : preview ? "Preview reflects the saved rule." : "Saved."}</p>
           </div>
           {preview && (
             <div className="side-panel">
@@ -417,21 +442,7 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
                 })}
                 {!titles.length && <li className="hint">No titles match. The table above shows where they drop out.</li>}
               </ul>
-              {draft.preview !== false && saved?.preview !== false && !dirty && (
-                <button className="danger-outline" disabled={busy} onClick={() => setConfirm("activate")}>
-                  Activate rule
-                </button>
-              )}
             </div>
-          )}
-          {saved?.preview === false && !dirty && (
-            <button
-              className="secondary"
-              disabled={busy}
-              onClick={() => work(() => persist({ ...draft, preview: true }).then(() => setDraft({ ...draft, preview: true })))}
-            >
-              Back to preview only
-            </button>
           )}
         </aside>
       </div>
@@ -463,7 +474,7 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
           {grace[0] > 0 ? ` after ${durationText(draft.grace_period)} in the grace queue` : " without a grace period"}. This changes your real
           library.
         </p>
-        <p className="help">The preview above found {titles.length} {titles.length === 1 ? "title" : "titles"} right now.</p>
+        <p className="help">The preview found {titles.length} {titles.length === 1 ? "title" : "titles"} right now.</p>
       </Modal>
       <Modal
         open={confirm === "delete"}
