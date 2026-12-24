@@ -1153,15 +1153,6 @@ button.media-card:focus-visible .poster {
   display: grid;
   gap: 12px;
 }
-.rule-list > li {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.rule-list .rule-row {
-  flex: 1;
-  min-width: 0;
-}
 .run-now {
   flex: none;
 }
@@ -1171,6 +1162,7 @@ button.media-card:focus-visible .poster {
   padding: 0;
 }
 .rule-row {
+  position: relative;
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) auto;
   gap: 16px;
@@ -1181,6 +1173,38 @@ button.media-card:focus-visible .poster {
   border-radius: var(--radius);
   color: inherit;
   text-decoration: none;
+}
+/* The link covers the whole card; the button in .rule-side stays above it. */
+.rule-link {
+  color: var(--ink);
+  font-size: 16.5px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.rule-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+.rule-link:focus-visible {
+  outline: none;
+}
+.rule-link:focus-visible::after {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.rule-side {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+.rule-side .run-now {
+  position: relative;
+  z-index: 1;
 }
 .rule-row:hover {
   border-color: var(--control);
@@ -1209,10 +1233,6 @@ button.media-card:focus-visible .poster {
   align-items: center;
   gap: 12px;
   color: var(--ink-3);
-}
-.rule-title strong {
-  color: var(--ink);
-  font-size: 16.5px;
 }
 .rule-sentence {
   color: var(--ink-2);
@@ -1834,11 +1854,6 @@ dialog::backdrop {
   .picker {
     margin-left: 0;
   }
-  .rule-list > li {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
   .rule-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
@@ -1846,8 +1861,9 @@ dialog::backdrop {
   .order {
     display: none;
   }
-  .rule-row > .pill {
-    justify-self: start;
+  .rule-side {
+    flex-direction: row;
+    align-items: center;
   }
   .row-actions {
     white-space: normal;
