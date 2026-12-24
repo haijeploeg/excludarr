@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.3.1 (2026-12-24)
+
+### Bug Fixes
+
+- **ui**: Place the Run now button inside the rule card
+  ([`b15aca3`](https://github.com/haijeploeg/excludarr/commit/b15aca3c39cbca2ffac8acda85c8906188ee9eaa))
+
+
 ## v3.3.0 (2026-12-24)
 
 ### Features
