@@ -160,21 +160,21 @@ export function Rules(props: Shared & { route: string[] }) {
                 const [label, tone] = status(r);
                 const Icon = r.target === "sonarr" ? Tv : Film;
                 return (
-                  <li key={r.name}>
-                    <a className="rule-row" href={`#/rules/${encodeURIComponent(r.name)}`}>
-                      <span className="order">{i + 1}</span>
-                      <span className="rule-main">
-                        <span className="rule-title">
-                          <Icon size={18} aria-hidden />
-                          <strong>{r.name}</strong>
-                          <Pill tone={ACTIONS[r.action]?.tone}>{ACTIONS[r.action]?.label || r.action}</Pill>
-                        </span>
-                        <Sentence rule={r} />
-                        {r.schedule && <span className="meta">{scheduleText(r.schedule)}</span>}
+                  <li key={r.name} className="rule-row">
+                    <span className="order">{i + 1}</span>
+                    <span className="rule-main">
+                      <span className="rule-title">
+                        <Icon size={18} aria-hidden />
+                        <a className="rule-link" href={`#/rules/${encodeURIComponent(r.name)}`}>{r.name}</a>
+                        <Pill tone={ACTIONS[r.action]?.tone}>{ACTIONS[r.action]?.label || r.action}</Pill>
                       </span>
+                      <Sentence rule={r} />
+                      {r.schedule && <span className="meta">{scheduleText(r.schedule)}</span>}
+                    </span>
+                    <span className="rule-side">
                       <Pill tone={tone}>{label}</Pill>
-                    </a>
-                    <RunNow rule={r} blocked={runBlocked(r)} busy={busy} work={work} notify={notify} />
+                      <RunNow rule={r} blocked={runBlocked(r)} busy={busy} work={work} notify={notify} />
+                    </span>
                   </li>
                 );
               })}
