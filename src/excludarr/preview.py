@@ -80,19 +80,26 @@ def reclaimable_files(match: "Match") -> dict[tuple[str, int], int]:
     return {("sonarr", file_id): size for file_id, size in sizes.items()}
 
 
-def estimated_savings(reports: list["RuleReport"]) -> tuple[int, int, int]:
+def estimated_savings(reports: list["RuleReport"]) -> tuple[int, int, int, int]:
+    """Titles, then bytes that are ready now, in the grace queue and not queued yet.
+
+    A file matched more than once counts only in the earliest stage.
+    """
     titles = set()
-    now, later = {}, {}
+    now, waiting, unqueued = {}, {}, {}
     for report in reports:
         for match in report.matches:
             item = match.item
             titles.add((report.rule.target, item.arr_id))
             if match.next_step == "execute":
                 now.update(reclaimable_files(match))
-            elif match.next_step in ("queue", "wait"):
-                later.update(reclaimable_files(match))
+            elif match.next_step == "wait":
+                waiting.update(reclaimable_files(match))
+            elif match.next_step == "queue":
+                unqueued.update(reclaimable_files(match))
     return (
         len(titles),
         sum(now.values()),
-        sum(size for key, size in later.items() if key not in now),
+        sum(size for key, size in waiting.items() if key not in now),
+        sum(size for key, size in unqueued.items() if key not in now and key not in waiting),
     )
