@@ -2,6 +2,28 @@
 
 <!-- version list -->
 
+## v3.1.0 (2026-12-24)
+
+### Documentation
+
+- Allow rebase next to the default merge commit
+  ([`9ece186`](https://github.com/haijeploeg/excludarr/commit/9ece186ac2fb73c5a052e130c3f31d46fe4227b4))
+
+- Merge every pull request with a merge commit
+  ([`29853d6`](https://github.com/haijeploeg/excludarr/commit/29853d67f160567dd8708db36c66738e7154cb7a))
+
+### Features
+
+- **helm**: Publish a Helm chart
+  ([`b08e36b`](https://github.com/haijeploeg/excludarr/commit/b08e36bbe4e615cd4c8424d722537044d32f9c01))
+
+- **helm**: Support an HTTPRoute as an alternative to ingress
+  ([`61e4e47`](https://github.com/haijeploeg/excludarr/commit/61e4e474e534c0f42b00ff434e40021bc55a646c))
+
+- **web**: Add removed titles to Radarr and Sonarr again
+  ([`09ce9bd`](https://github.com/haijeploeg/excludarr/commit/09ce9bd0916ead15bf62ebedea01862cbbf58bf7))
+
+
 ## v3.0.0 (2026-12-19)
 
 ### Build System
