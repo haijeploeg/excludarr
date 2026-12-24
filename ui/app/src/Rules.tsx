@@ -29,7 +29,8 @@ import {
   when,
 } from "./lib";
 import { Empty, Field, Mark, Modal, Pill, Section, Segmented, Toolbar, ToolButton } from "./ui";
-import { Evidence, groupMatches, poster } from "./Library";
+import { acts, Evidence, groupMatches, poster } from "./Library";
+import { clearPreview } from "./preview";
 
 const ACTION_ICONS = { delete_files: Trash2, delete: Ban, unmonitor: EyeOff, monitor: Eye, tag: Tag, import_exclusion: ListChecks };
 
@@ -51,8 +52,84 @@ function Sentence({ rule }: { rule: Json }) {
   );
 }
 
+const count = (n: number) => `${n} ${n === 1 ? "title" : "titles"}`;
+
+/** Why a rule cannot run now, or "" when it can. The server enforces the same rule. */
+function runBlocked(rule: Json) {
+  if (rule.preview !== false) return "Activate this rule before running it.";
+  return rule.enabled === false ? "This rule is paused. Enable it before running it." : "";
+}
+
+/** Preview one saved rule, confirm, then execute it right away. */
+function RunNow({ rule, blocked, busy, work, notify }: Pick<Shared, "busy" | "work" | "notify"> & { rule: Json; blocked: string }) {
+  const [preview, setPreview] = useState<Json | null>(null);
+  const matches: Json[] = (preview?.rules?.find((r: Json) => r.name === rule.name)?.matches || []).filter(acts);
+  const step = (name: string) => matches.filter((m) => m.next_step === name);
+  const now = step("execute");
+  const frees = rule.action === "delete_files" || (rule.action === "delete" && rule.delete_files);
+  return (
+    <>
+      <button
+        type="button"
+        className="secondary run-now"
+        disabled={busy || !!blocked}
+        title={blocked || undefined}
+        onClick={() => work(async () => setPreview(await api("/preview", { rule: rule.name })))}
+      >
+        <Play size={16} aria-hidden /> Run now
+      </button>
+      <Modal
+        open={!!preview}
+        onClose={() => setPreview(null)}
+        title={`Run “${rule.name}” now?`}
+        footer={
+          <>
+            <button type="button" onClick={() => setPreview(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="danger"
+              disabled={busy}
+              onClick={() =>
+                work(async () => {
+                  try {
+                    const r = await api("/rules/run", { name: rule.name, revision: preview!.revision, confirmed: true });
+                    const parts = [`${r.executed} done`, `${r.queued} added to the grace queue`];
+                    if (r.failed) parts.push(`${r.failed} failed (see Activity)`);
+                    if (r.warnings) parts.push(`${r.warnings} ${r.warnings === 1 ? "warning" : "warnings"}`);
+                    notify(`“${rule.name}” ran: ${parts.join(", ")}.`);
+                  } finally {
+                    // Also after an error: some actions may have completed, and the banner is behind the dialog.
+                    clearPreview();
+                    setPreview(null);
+                  }
+                })
+              }
+            >
+              {busy ? "Running…" : "Run now"}
+            </button>
+          </>
+        }
+      >
+        <ul className="run-steps">
+          <li>
+            <strong>
+              {ACTIONS[rule.action]?.label || rule.action} now: {count(now.length)}
+              {now.length && frees ? ` · ${bytes(now.reduce((n, m) => n + (m.size_bytes || 0), 0))}` : ""}
+            </strong>
+          </li>
+          {step("queue").length > 0 && <li>Enter the grace queue: {count(step("queue").length)}</li>}
+          {step("wait").length > 0 && <li>Keep waiting in the grace queue: {count(step("wait").length)}</li>}
+        </ul>
+        <p className="help">This changes your real library. The rule is checked again when it runs; its schedule stays the same.</p>
+      </Modal>
+    </>
+  );
+}
+
 export function Rules(props: Shared & { route: string[] }) {
-  const { doc, go, route } = props;
+  const { doc, go, route, busy, work, notify } = props;
   const rules: Json[] = doc.data.rules || [];
   if (route[0] === "new" || route[0]) {
     const index = route[0] === "new" ? null : rules.findIndex((r) => r.name === route[0]);
@@ -97,6 +174,7 @@ export function Rules(props: Shared & { route: string[] }) {
                       </span>
                       <Pill tone={tone}>{label}</Pill>
                     </a>
+                    <RunNow rule={r} blocked={runBlocked(r)} busy={busy} work={work} notify={notify} />
                   </li>
                 );
               })}
@@ -115,7 +193,7 @@ export function Rules(props: Shared & { route: string[] }) {
   );
 }
 
-function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shared & { index: number | null }) {
+function Editor({ doc, save, work, busy, go, accept, notify, index: initialIndex }: Shared & { index: number | null }) {
   const rules: Json[] = doc.data.rules || [];
   const integrations = doc.data.integrations || {};
   const [index, setIndex] = useState(initialIndex);
@@ -176,6 +254,7 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
   );
   const [statusLabel, statusTone] = status(draft);
   const grace = splitDuration(draft.grace_period);
+  const blocked = runBlocked(saved || draft) || (dirty ? "Save your changes before running this rule." : "");
   return (
     <>
       <Toolbar
@@ -380,7 +459,9 @@ function Editor({ doc, save, work, busy, go, accept, index: initialIndex }: Shar
               <button type="submit" form="rule-form" className="secondary" disabled={busy}>
                 Save
               </button>
+              {saved && <RunNow rule={saved} blocked={blocked} busy={busy} work={work} notify={notify} />}
             </div>
+            {saved && blocked && <p className="help">Run now: {blocked}</p>}
             <p className="meta">{busy ? "Working…" : dirty ? (saved?.preview === false ? "Unsaved changes. Saving returns this rule to preview only until you activate it again." : "Unsaved changes.") : preview ? "Preview reflects the saved rule." : "Saved."}</p>
           </div>
           {preview && (

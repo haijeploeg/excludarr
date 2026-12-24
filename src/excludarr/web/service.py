@@ -306,3 +306,24 @@ def _readd(config, repo, clients, entry, name):
     repo.history_add("Bring back", key, entry.title, "monitor", 0, ok, detail)
     if not ok:
         raise ConfigError(f"Bring back failed; check the {name} connection")
+
+
+def run_rule(config, repo, name, on_acquired):
+    """Execute one rule for real, exactly like a scheduled run, and count what happened."""
+    clients = Clients.from_config(config)
+    try:
+        (report,) = execute_rules(
+            Context(config, clients, repo, datetime.now(UTC)),
+            dry_run=False,
+            rule_names=frozenset({name}),
+            on_acquired=on_acquired,
+        )
+    finally:
+        clients.close()
+    summary = reporting.run_document([report], dry_run=False)["summary"]
+    return {
+        "executed": len(report.executed) - summary["failed"],
+        "queued": len(report.queued),
+        "failed": summary["failed"],
+        "warnings": summary["cleanup_warnings"],
+    }
