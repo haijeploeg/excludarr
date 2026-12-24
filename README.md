@@ -20,9 +20,19 @@ deletes, unmonitors, monitors, tags or import-excludes whatever matches your rul
 Use it in the browser or from the command line. Both use the same `excludarr.yml`, so you
 can switch at any time.
 
-## 🚀 Quick start
+## 📦 Installation
 
-### 🖥️ In the browser
+| Method | Good for |
+|--------|----------|
+| [Docker Compose](#docker-compose) | Most home servers |
+| [Docker](#docker) | One container without a Compose file, Unraid, a NAS |
+| [Kubernetes](#kubernetes-helm) | A cluster, with the Helm chart |
+| [pipx, uv or pip](#pipx-uv-or-pip) | No containers, or only the command line |
+| [From source](#from-source) | Trying unreleased changes |
+
+Every method includes both the web interface and the command line.
+
+### Docker Compose
 
 ```yaml
 services:
@@ -39,17 +49,65 @@ services:
     restart: unless-stopped
 ```
 
-Open http://your-server:8484, create a password with the setup code from `docker logs`, connect
-Radarr and Sonarr and build your rules in the browser. It writes `/config/excludarr.yml` for you.
-The container drops to `PUID:PGID` (default `1000:1000`).
+Start it with `docker compose up -d`. For the command line, use the same service:
+`docker compose run --rm excludarr preview`.
 
-On Kubernetes, install the [Helm chart](charts/excludarr/README.md):
+### Docker
+
+```bash
+docker run -d --name excludarr --restart unless-stopped \
+  -p 8484:8484 \
+  -e EXCLUDARR_ALLOWED_HOSTS="localhost your-server" \
+  -v "$PWD/config:/config" \
+  --security-opt no-new-privileges:true \
+  ghcr.io/haijeploeg/excludarr
+```
+
+With both Docker methods the container runs as `PUID:PGID` (default `1000:1000`); set those
+variables to change it. Pin a version with a tag such as `:3` or `:3.1.0`. For cron without the web
+interface, see [Running on a schedule](#-running-on-a-schedule).
+
+### Kubernetes (Helm)
 
 ```bash
 helm install excludarr oci://ghcr.io/haijeploeg/charts/excludarr --namespace excludarr --create-namespace
 ```
 
-No Docker? `pip install excludarr`, run `excludarr web` and open http://127.0.0.1:8484.
+The [chart documentation](charts/excludarr/README.md) covers ingress, the Gateway API, storage and
+secrets.
+
+### pipx, uv or pip
+
+Needs Python 3.12 or newer. Pick one:
+
+```bash
+pipx install excludarr
+uv tool install excludarr
+pip install excludarr        # inside a virtual environment
+```
+
+`excludarr web` starts the web interface on http://127.0.0.1:8484. Without `--config` it uses
+`excludarr.yml` in the current directory.
+
+### From source
+
+```bash
+git clone https://github.com/haijeploeg/excludarr.git
+cd excludarr
+docker build -t excludarr:dev .
+```
+
+Then use `excludarr:dev` as the image above. To work on the code itself, see
+[Contributing](#-contributing).
+
+## 🚀 Quick start
+
+### 🖥️ In the browser
+
+Open http://your-server:8484 (or http://127.0.0.1:8484 without Docker) and create a password with
+the setup code from the log: `docker logs excludarr`, `docker compose logs`, the command Helm
+printed, or your terminal. Then connect Radarr and Sonarr and build your rules. Excludarr writes
+`excludarr.yml` for you.
 
 ![Library: every matched title as a poster, with the action named on it](docs/demo/web-library.png)
 
@@ -59,13 +117,7 @@ See [web setup and security](docs/web-ui.md) for reverse proxies, allowed hosts 
 
 ![Excludarr CLI demo](docs/demo/demo.gif)
 
-**1. Install**
-
-```bash
-pip install excludarr
-```
-
-**2. Write `excludarr.yml`**
+**1. Write `excludarr.yml`**
 
 ```yaml
 profile:
@@ -87,7 +139,7 @@ rules:
       - tag: keep
 ```
 
-**3. See what would happen** (nothing is changed)
+**2. See what would happen** (nothing is changed)
 
 ```bash
 excludarr providers list --locale nl_NL   # exact provider names for your country
@@ -95,7 +147,7 @@ excludarr config validate                 # describes every rule in plain words
 excludarr preview                         # matching items, sizes and reasons
 ```
 
-**4. Let it act.** Happy with the preview? Set `preview: false` on the rule and run
+**3. Let it act.** Happy with the preview? Set `preview: false` on the rule and run
 `excludarr run`. 🎉
 
 ## ✨ Features
