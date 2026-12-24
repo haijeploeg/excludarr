@@ -12,7 +12,7 @@ Excludarr v2 is a Typer CLI rule engine for Radarr (movies) and Sonarr (series).
 - Start new work in the normal project checkout on a new branch based on the latest `origin/develop`. Do not create worktrees unless the user explicitly requests one.
 - Never commit unprompted (user rule). Never add AI attribution (Co-Authored-By, "Generated with") to commits or PRs.
 - `develop` is the integration branch: PRs (including Renovate, config in `renovate.json`) target `develop`; a release happens only when a `develop` → `main` PR is merged.
-- Releases are automatic on `main`: `.github/workflows/ci.yml` runs lint + tests, then python-semantic-release (config in `pyproject.toml`) versions from Conventional Commits and publishes to PyPI (trusted publishing) and `ghcr.io/haijeploeg/excludarr`. Every PR is merged with a merge commit (the only method the repository allows); the release tool skips merge commits and reads the commits inside, so every commit message must be conventional.
+- Releases are automatic on `main`: `.github/workflows/ci.yml` runs lint + tests, then python-semantic-release (config in `pyproject.toml`) versions from Conventional Commits and publishes to PyPI (trusted publishing) and `ghcr.io/haijeploeg/excludarr`. Merge PRs with a merge commit; rebase is allowed into `develop` but never for the `develop` → `main` PR; the release tool skips merge commits and reads the commits inside, so every commit message must be conventional.
 
 ## Commands
 

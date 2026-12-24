@@ -69,8 +69,8 @@ Work lands on `develop`: open PRs (Renovate included) against `develop`, where l
 tests run but nothing is released. To release, open a PR from `develop` into `main` and merge
 it.
 
-Every PR is merged with **Create a merge commit**, the only method the repository allows. It
-keeps commits unchanged across branches, so the next release PR contains only new work and
+Merge PRs with **Create a merge commit**. Rebase is available for PRs into `develop`, but never
+use it for the release PR, or `develop` and `main` drift apart. A merge commit keeps commits unchanged across branches, so the next release PR contains only new work and
 nothing has to be synced back. `git log --first-parent` shows one line per PR.
 
 The release commit (version bump and changelog) exists only on `main`; the version in
