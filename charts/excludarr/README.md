@@ -19,7 +19,20 @@ ingress:
       hosts: [excludarr.example.com]
 ```
 
-The ingress hosts are allowed as browser hosts automatically; add others under `allowedHosts`.
+With the Gateway API, attached to a Gateway you already have:
+
+```yaml
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: my-gateway
+      namespace: gateway-system
+      sectionName: https
+  hostnames: [excludarr.example.com]
+secureCookie: true   # the listener uses HTTPS; the chart cannot see that
+```
+
+The ingress and route hosts are allowed as browser hosts automatically; add others under `allowedHosts`.
 Radarr and Sonarr in the same cluster can read a filtered list from
 `http://<service>.<namespace>.svc:8484/lists/<name>?apikey=...` without that.
 

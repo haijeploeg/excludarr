@@ -2,6 +2,9 @@
 {{- if .Values.ingress.enabled -}}
 {{- $hosts = concat $hosts .Values.ingress.hosts -}}
 {{- end -}}
+{{- if .Values.httpRoute.enabled -}}
+{{- $hosts = concat $hosts .Values.httpRoute.hostnames -}}
+{{- end -}}
 {{- $secure := .Values.secureCookie -}}
 {{- if kindIs "invalid" $secure -}}
 {{- $secure = and .Values.ingress.enabled (not (empty .Values.ingress.tls)) -}}

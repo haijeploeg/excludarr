@@ -30,6 +30,7 @@ jobs:
       - run: |
           helm lint --strict charts/excludarr
           helm template test charts/excludarr --set ingress.enabled=true --set persistence.enabled=false > /dev/null
+          helm template test charts/excludarr --set httpRoute.enabled=true --set 'httpRoute.parentRefs[0].name=gw' > /dev/null
       - uses: hadolint/hadolint-action@v3.5.0
         with:
           dockerfile: Dockerfile
