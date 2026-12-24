@@ -85,7 +85,19 @@ def test_estimates_deduplicate_files_across_rules_and_prioritize_next_run():
             {},
         ),
     ]
-    assert estimated_savings(reports) == (3, 200, 200)
+    assert estimated_savings(reports) == (3, 200, 200, 0)
+
+
+def test_estimates_split_queued_from_not_yet_queued():
+    rule = make_rule(delete_files=True)
+    movie = MediaItem("radarr:movie:1", "movie", "Movie", "Movie", 1, has_file=True, size_bytes=100)
+    other = replace(movie, key="radarr:movie:2", arr_id=2, size_bytes=30)
+    matches = [
+        Match(rule, movie, [], next_step="queue"),
+        Match(rule, movie, [], next_step="wait"),
+        Match(rule, other, [], next_step="queue"),
+    ]
+    assert estimated_savings([RuleReport(rule, matches, {})]) == (2, 0, 100, 30)
 
 
 @pytest.mark.parametrize("step", ["execute", "queue"])
@@ -94,4 +106,4 @@ def test_keep_files_and_monitor_actions_have_zero_reclaimable_space(step):
     for action in ("delete", "monitor", "unmonitor", "tag", "import_exclusion"):
         rule = Rule(name="r", target="radarr", action=action, tag="keep", when={"monitored": True})
         report = RuleReport(rule, [Match(rule, movie, [], next_step=step)], {})
-        assert estimated_savings([report]) == (1, 0, 0)
+        assert estimated_savings([report]) == (1, 0, 0, 0)

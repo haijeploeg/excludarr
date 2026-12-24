@@ -172,7 +172,7 @@ def test_preview_marks_later_removal_match_skipped_and_counts_space_once(env):
     )
     reports = engine.run(ctx, dry_run=True)
     assert [report.matches[0].next_step for report in reports] == ["execute", "skip"]
-    assert estimated_savings(reports) == (1, 100, 0)
+    assert estimated_savings(reports) == (1, 100, 0, 0)
     assert env["executed"] == []
 
 
@@ -194,7 +194,7 @@ def test_preview_command_simulates_protected_rules_without_actions_or_prompts(en
 
     reports = engine.run(ctx, dry_run=True, confirm=unexpected_prompt, select=unexpected_prompt)
     assert [report.matches[0].next_step for report in reports] == ["execute", "skip"]
-    assert estimated_savings(reports) == (1, 100, 0)
+    assert estimated_savings(reports) == (1, 100, 0, 0)
     assert ctx.repo.queue_all() == [] and ctx.repo.history() == [] and env["executed"] == []
     assert ctx.config.rules[0].preview is True
 
