@@ -43,6 +43,12 @@ Open http://your-server:8484, create a password with the setup code from `docker
 Radarr and Sonarr and build your rules in the browser. It writes `/config/excludarr.yml` for you.
 The container drops to `PUID:PGID` (default `1000:1000`).
 
+On Kubernetes, install the [Helm chart](charts/excludarr/README.md):
+
+```bash
+helm install excludarr oci://ghcr.io/haijeploeg/charts/excludarr --namespace excludarr --create-namespace
+```
+
 No Docker? `pip install excludarr`, run `excludarr web` and open http://127.0.0.1:8484.
 
 ![Library: every matched title as a poster, with the action named on it](docs/demo/web-library.png)

@@ -22,6 +22,15 @@ class SonarrClient:
     def episode_files(self, series_id: int) -> list[dict]:
         return self.http.get("/episodefile", params={"seriesId": series_id})
 
+    def add_series(self, series: dict) -> dict:
+        return self.http.post("/series", json=series)
+
+    def root_folders(self) -> list[str]:
+        return [f["path"] for f in self.http.get("/rootfolder")]
+
+    def quality_profile_ids(self) -> set[int]:
+        return {p["id"] for p in self.http.get("/qualityprofile")}
+
     def tags(self) -> dict[int, str]:
         return {t["id"]: t["label"] for t in self.http.get("/tag")}
 

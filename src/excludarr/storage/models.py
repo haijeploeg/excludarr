@@ -62,6 +62,7 @@ class History(Base):
     evidence: Mapped[list[dict] | None] = mapped_column(JSON)
     size_bytes: Mapped[int | None] = mapped_column(Integer)
     side_effect_errors: Mapped[list[str] | None] = mapped_column(JSON)
+    restore: Mapped[dict | None] = mapped_column(JSON)
 
 
 class Cache(Base):

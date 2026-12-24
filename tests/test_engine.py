@@ -513,6 +513,24 @@ def test_episode_rule_skips_removed_season(env):
     assert [m.item.key for m in reports[1].matches] == ["sonarr:episode:5:2:1"]
 
 
+def test_only_a_removed_title_stores_what_adding_it_again_needs(env):
+    removed, kept, unit = movie(1), movie(2, monitored=False), season(5, 1)
+    removed.raw = {"tmdbId": 1, "path": "/movies/custom", "tags": [], "images": ["x"]}
+    kept.raw = unit.raw = {"tmdbId": 2, "path": "/movies/other"}
+    rules = [
+        rule("remove"),
+        rule("files", action="unmonitor", when={"monitored": False}),
+        rule("season", target="sonarr"),
+    ]
+    ctx = env["make"](rules, movies=[removed, kept], seasons=[unit])
+    engine.run(ctx, dry_run=False)
+    assert {h.item_key: h.restore for h in env["repo"].history()} == {
+        "radarr:movie:1": {"tmdbId": 1, "path": "/movies/custom", "tags": []},
+        "radarr:movie:2": None,
+        "sonarr:season:5:1": None,
+    }
+
+
 @pytest.mark.parametrize("action", ["delete", "delete_files"])
 def test_delete_skips_empty_units(env, action):
     rules = [

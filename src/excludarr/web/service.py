@@ -148,14 +148,56 @@ def _was(evidence):
     return sorted({offer["provider"] for offer in offers}, key=str.casefold)
 
 
+def _restorable(entry):
+    """Whether the action left the title there; deleting a season or episode only removes files."""
+    unit = entry.item_key.split(":")[1:2]
+    return entry.action in RESTORABLE or (
+        entry.action == "delete" and unit in (["season"], ["episode"])
+    )
+
+
+def _present_ids(client, target):
+    """TMDB or TVDB ids in the library now: a removed title may be back under a new id."""
+    if target == "radarr":
+        return {m.get("tmdbId") for m in client.movies()}
+    return {s.get("tvdbId") for s in client.series()}
+
+
+def _external_id(target, fields):
+    return fields.get("tmdbId" if target == "radarr" else "tvdbId")
+
+
+def _removed_item(target, fields):
+    """A removed title as the streaming lookup knows it; ListItem carries no episode list."""
+    from excludarr.lists.items import ListItem
+
+    return ListItem(
+        title=fields["title"],
+        kind="movie" if target == "radarr" else "series",
+        year=fields.get("year"),
+        tmdb_id=fields.get("tmdbId") or None,
+        imdb_id=fields.get("imdbId") or None,
+        tvdb_id=fields.get("tvdbId") or None,
+    )
+
+
 def activity_status(config, repo, entries):
     clients = Clients.from_config(config)
     try:
         ctx = Context(config, clients, repo, datetime.now(UTC))
         items = _arr_items(clients, entries)
+        present = {}
+        for target in {e.item_key.split(":")[0] for e in entries if e.restore}:
+            try:
+                present[target] = _present_ids(getattr(clients, target), target)
+            except Exception:  # noqa: BLE001, S112 - unreachable: unknown whether it is back
+                continue
         statuses = []
         for entry in entries:
+            target = entry.item_key.split(":")[0]
             item = items.get(entry.item_key)
+            if item is None and entry.restore:
+                item = _removed_item(target, entry.restore)
             now = None
             # Without configured providers "not streaming" would be a guess: stay unknown.
             if item is not None and config.profile.providers:
@@ -163,7 +205,13 @@ def activity_status(config, repo, entries):
                     now = ctx.streaming_labels(item)
                 except Exception:  # noqa: BLE001 - one failing title stays unknown
                     now = None
-            if not entry.ok or entry.action not in RESTORABLE:
+            if entry.ok and entry.restore:
+                restorable = (
+                    _external_id(target, entry.restore) not in present[target]
+                    if target in present
+                    else None
+                )
+            elif not entry.ok or not _restorable(entry):
                 restorable = False
             elif entry.item_key not in items:
                 restorable = None
@@ -178,18 +226,20 @@ def activity_status(config, repo, entries):
 
 
 def restore(config, repo, entry):
-    """Monitor a title again and search for it, through the normal monitor action."""
+    """Monitor a title again and search for it; a removed title is added again first."""
     from excludarr.actions import execute
     from excludarr.config import ConfigError, Rule
     from excludarr.diagnostics import safe_error
 
     name = entry.item_key.split(":")[0].capitalize()
-    if entry.ok and entry.action == "delete":
-        raise ConfigError(f"No longer in {name}; add it there")
-    if not entry.ok or entry.action not in RESTORABLE:
+    if not entry.ok or not (entry.restore or entry.action == "delete" or _restorable(entry)):
         raise ConfigError("This action cannot be brought back")
+    if not entry.restore and not _restorable(entry):
+        raise ConfigError(f"No longer in {name}; add it there")
     clients = Clients.from_config(config)
     try:
+        if entry.restore:
+            return _readd(config, repo, clients, entry, name)
         items = _arr_items(clients, [entry])
         if entry.item_key not in items:
             raise ConfigError(f"Cannot reach {name}; check the connection and try again")
@@ -212,3 +262,47 @@ def restore(config, repo, entry):
             raise ConfigError(f"Bring back failed; check the {name} connection")
     finally:
         clients.close()
+
+
+def _readd(config, repo, clients, entry, name):
+    """Add a removed movie or series again with its old root folder, profile and tags."""
+    from excludarr.config import ConfigError
+    from excludarr.diagnostics import safe_error
+
+    target, fields = name.lower(), dict(entry.restore)
+    client = getattr(clients, target)
+    unreachable = ConfigError(f"Cannot reach {name}; check the connection and try again")
+    if client is None:
+        raise unreachable
+    try:
+        present = _present_ids(client, target)
+        folders = {path.rstrip("/\\") for path in client.root_folders()}
+        profiles = client.quality_profile_ids()
+        tags = client.tags()
+    except Exception as e:
+        raise unreachable from e
+    if _external_id(target, fields) in present:
+        raise ConfigError(f"Already in {name} again")
+    folder = fields.get("rootFolderPath") or ""
+    if folder.rstrip("/\\") not in folders:
+        raise ConfigError(f"Root folder {folder} no longer exists in {name}; add the title there")
+    if fields.get("qualityProfileId") not in profiles:
+        raise ConfigError(f"Its quality profile no longer exists in {name}; add the title there")
+    fields["tags"] = [tag for tag in fields.get("tags", []) if tag in tags]
+    fields["monitored"] = True
+    key, ok, detail = entry.item_key, True, f"added to {name} again and searched"
+    try:
+        if target == "radarr":
+            added = client.add_movie(fields | {"addOptions": {"searchForMovie": True}})
+            key = f"radarr:movie:{added['id']}"
+        else:
+            # "skip" keeps the stored season flags; with none monitored a search finds nothing.
+            keep = any(s["monitored"] for s in fields.get("seasons", []))
+            options = {"monitor": "skip" if keep else "all", "searchForMissingEpisodes": True}
+            added = client.add_series(fields | {"addOptions": options})
+            key = f"sonarr:series:{added['id']}"
+    except Exception as e:  # noqa: BLE001 - recorded and reported like any failed action
+        ok, detail = False, safe_error(config, str(e))
+    repo.history_add("Bring back", key, entry.title, "monitor", 0, ok, detail)
+    if not ok:
+        raise ConfigError(f"Bring back failed; check the {name} connection")

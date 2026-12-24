@@ -1,0 +1,83 @@
+image:
+  repository: ghcr.io/haijeploeg/excludarr
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Hostnames you browse to, besides localhost and the ingress and httpRoute hosts. Other hosts are refused.
+allowedHosts: []
+
+# Only send the login cookie over HTTPS. Unset: on when ingress.tls is set. Set it to true
+# yourself with httpRoute, or when something in front of the ingress terminates TLS.
+secureCookie: null
+
+# Extra environment variables, for example API keys that excludarr.yml refers to as ${RADARR_API_KEY}.
+env: []
+#  - name: RADARR_API_KEY
+#    valueFrom: { secretKeyRef: { name: excludarr-keys, key: radarr } }
+envFrom: []
+#  - secretRef: { name: excludarr-keys }
+
+# /config holds excludarr.yml and the SQLite database.
+persistence:
+  # false loses all settings and history when the pod is replaced.
+  enabled: true
+  # Use a claim you made yourself; size, storageClass and accessModes are then ignored.
+  existingClaim: ""
+  size: 1Gi
+  # Empty uses the cluster's default storage class.
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  # Keep the claim on helm uninstall.
+  keep: true
+
+service:
+  type: ClusterIP
+  port: 8484
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts: [excludarr.example.com]
+  tls: []
+  #  - secretName: excludarr-tls
+  #    hosts: [excludarr.example.com]
+
+# Gateway API, as an alternative to ingress. Needs the Gateway API CRDs and an existing Gateway.
+# TLS is configured on the Gateway's listener; set secureCookie to true when it uses HTTPS.
+httpRoute:
+  enabled: false
+  annotations: {}
+  # The Gateway to attach to; required.
+  parentRefs: []
+  #  - name: my-gateway
+  #    namespace: gateway-system
+  #    sectionName: https
+  hostnames: [excludarr.example.com]
+
+resources: {}
+
+podAnnotations: {}
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

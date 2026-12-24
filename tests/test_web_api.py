@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from excludarr.web.app import create_app
@@ -722,3 +723,114 @@ def test_activity_restore_confirms_locks_and_monitors(tmp_path, respx_mock, monk
         latest = repo.history(1)[0]
         assert latest.ok is False
         assert "private-key" not in latest.detail and "http://radarr" not in latest.detail
+
+
+def test_activity_adds_a_removed_title_again(tmp_path, respx_mock, monkeypatch):
+    import json
+
+    from excludarr.clients import http
+
+    monkeypatch.setattr(http, "_sleep", lambda seconds: None)
+    app, repo = _activity_app(tmp_path)
+    movie = {
+        "title": "Removed",
+        "year": 2005,
+        "tmdbId": 10,
+        "rootFolderPath": "/movies",
+        "path": "/movies/custom",
+        "qualityProfileId": 4,
+        "tags": [1, 9],
+    }
+    series = {
+        "title": "Show",
+        "year": 2010,
+        "tvdbId": 77,
+        "rootFolderPath": "/tv",
+        "qualityProfileId": 4,
+        "seasons": [
+            {"seasonNumber": 1, "monitored": True},
+            {"seasonNumber": 2, "monitored": False},
+        ],
+    }
+    repo.history_add("r", "radarr:movie:5", "Removed (2005)", "delete", 5, True, "", restore=movie)
+    repo.history_add("r", "sonarr:series:6", "Show (2010)", "delete", 5, True, "", restore=series)
+    radarr = "http://radarr/api/v3"
+    respx_mock.get(f"{radarr}/tag").respond(json=[{"id": 1, "label": "keep"}])
+    library = respx_mock.get(f"{radarr}/movie").respond(json=[])
+    folders = respx_mock.get(f"{radarr}/rootfolder").respond(json=[{"path": "/other"}])
+    profiles = respx_mock.get(f"{radarr}/qualityprofile").respond(json=[{"id": 1}])
+    add = respx_mock.post(f"{radarr}/movie").respond(json={"id": 50})
+    with TestClient(app) as client:
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+        ids = {r["title"]: r["id"] for r in client.get("/api/records/Activity").json()["items"]}
+
+        def status(title):
+            body = {"ids": [ids[title]]}
+            answer = client.post("/api/activity/status", headers=headers, json=body).json()
+            return answer["items"][0]["now"], answer["items"][0]["restorable"]
+
+        def restore(title, **extra):
+            body = {"id": ids[title], "confirmed": True, **extra}
+            return client.post("/api/activity/restore", headers=headers, json=body)
+
+        # The stored ids still find current availability; without Sonarr a series is unknown.
+        assert status("Removed (2005)") == (["Netflix"], True)
+        assert status("Show (2010)")[1] is None
+
+        assert restore("Removed (2005)", confirmed=False).status_code == 422
+        assert "Root folder /movies" in restore("Removed (2005)").json()["detail"]
+        folders.respond(json=[{"path": "/movies/"}])
+        assert "quality profile" in restore("Removed (2005)").json()["detail"]
+        profiles.respond(json=[{"id": 4}])
+        assert not add.called
+
+        assert restore("Removed (2005)").status_code == 200
+        assert json.loads(add.calls.last.request.content) == movie | {
+            "tags": [1],  # tag 9 no longer exists
+            "monitored": True,
+            "addOptions": {"searchForMovie": True},
+        }
+        latest = repo.history(1)[0]
+        assert (latest.rule, latest.item_key, latest.ok) == ("Bring back", "radarr:movie:50", True)
+
+        # Back under a new id: not offered and never added twice.
+        library.respond(json=[_movie(50, "Removed", 2005, 10)])
+        assert status("Removed (2005)")[1] is False
+        assert "Already in Radarr" in restore("Removed (2005)").json()["detail"]
+        assert add.call_count == 1
+
+        library.respond(json=[])
+        add.respond(400, text="private-key at http://radarr")
+        failed = restore("Removed (2005)")
+        assert failed.status_code == 422
+        latest = repo.history(1)[0]
+        assert latest.ok is False
+        for text in (failed.text, latest.detail):
+            assert "private-key" not in text and "http://radarr" not in text
+
+
+@pytest.mark.parametrize("monitored, option", [(True, "skip"), (False, "all")])
+def test_readding_a_series_keeps_its_monitored_seasons(tmp_path, monitored, option):
+    from types import SimpleNamespace
+
+    from excludarr.storage.repo import Repo
+    from excludarr.web import service
+
+    sent = []
+    sonarr = SimpleNamespace(
+        series=list,
+        root_folders=lambda: ["/tv"],
+        quality_profile_ids=lambda: {4},
+        tags=dict,
+        add_series=lambda body: sent.append(body) or {"id": 60},
+    )
+    repo = Repo(f"sqlite:///{tmp_path}/x.db")
+    seasons = [{"seasonNumber": 1, "monitored": monitored}]
+    fields = {"title": "Show", "tvdbId": 77, "rootFolderPath": "/tv", "qualityProfileId": 4}
+    entry = SimpleNamespace(
+        restore=fields | {"seasons": seasons}, item_key="sonarr:series:6", title="Show (2010)"
+    )
+    service._readd(None, repo, SimpleNamespace(sonarr=sonarr), entry, "Sonarr")
+    assert sent[0]["seasons"] == seasons
+    assert sent[0]["addOptions"] == {"monitor": option, "searchForMissingEpisodes": True}
+    assert repo.history(1)[0].item_key == "sonarr:series:60"
