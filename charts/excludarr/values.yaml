@@ -8,11 +8,11 @@ imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
-# Hostnames you browse to, besides localhost and the ingress hosts. Other hosts are refused.
+# Hostnames you browse to, besides localhost and the ingress and httpRoute hosts. Other hosts are refused.
 allowedHosts: []
 
 # Only send the login cookie over HTTPS. Unset: on when ingress.tls is set. Set it to true
-# yourself when something in front of the ingress terminates TLS.
+# yourself with httpRoute, or when something in front of the ingress terminates TLS.
 secureCookie: null
 
 # Extra environment variables, for example API keys that excludarr.yml refers to as ${RADARR_API_KEY}.
@@ -48,6 +48,18 @@ ingress:
   tls: []
   #  - secretName: excludarr-tls
   #    hosts: [excludarr.example.com]
+
+# Gateway API, as an alternative to ingress. Needs the Gateway API CRDs and an existing Gateway.
+# TLS is configured on the Gateway's listener; set secureCookie to true when it uses HTTPS.
+httpRoute:
+  enabled: false
+  annotations: {}
+  # The Gateway to attach to; required.
+  parentRefs: []
+  #  - name: my-gateway
+  #    namespace: gateway-system
+  #    sectionName: https
+  hostnames: [excludarr.example.com]
 
 resources: {}
 

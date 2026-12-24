@@ -4,6 +4,10 @@ Open Excludarr:
 {{- range .Values.ingress.hosts }}
   http{{ if $.Values.ingress.tls }}s{{ end }}://{{ . }}
 {{- end }}
+{{- else if .Values.httpRoute.enabled }}
+{{- range .Values.httpRoute.hostnames }}
+  http{{ if $.Values.secureCookie }}s{{ end }}://{{ . }}
+{{- end }}
 {{- else }}
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $name }} 8484:{{ .Values.service.port }}
   http://localhost:8484
