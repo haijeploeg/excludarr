@@ -29,6 +29,12 @@ export function loadPreview(revision: string, force = false): Promise<void> {
   return inflight;
 }
 
+/** Forget the stored evaluation after a run changed the library. */
+export function clearPreview() {
+  cache = null;
+  listeners.forEach((notify) => notify());
+}
+
 export function usePreview(revision: string): Json | null {
   const stored = useSyncExternalStore(subscribe, () => cache);
   return stored?.revision === revision ? stored.data : null;

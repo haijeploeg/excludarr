@@ -25,7 +25,7 @@ The Library's Protected chip lists the titles a rule would act on but an excepti
 
 **Select** in the Library toolbar turns on bulk selection: tick several titles (or select all shown) and add an exception for all of them at once from the bar at the bottom, after one confirmation.
 
-Activation does not run an action immediately. Give the rule a schedule or run it with the CLI. Daily and Sunday schedules have a time control; advanced cron remains available. Timezone is configured in Settings → Schedule.
+Activation does not run an action immediately. Give the rule a schedule, use **Run now**, or run it with the CLI. **Run now** is available in the rule list and the editor for active rules without unsaved changes. It previews the rule, shows how many titles are acted on now and how many enter the grace queue, and runs after confirmation. The grace period still applies and the schedule does not change. Daily and Sunday schedules have a time control; advanced cron remains available. Timezone is configured in Settings → Schedule.
 
 The web process owns the scheduler. Do not run a second daemon against the same database; the singleton lock prevents this. Manual CLI mutations use the existing execution lock and report busy when another operation owns it. Configuration changes are adopted between worker batches. A running batch finishes with its original configuration. Changed database paths require a restart. Invalid external edits leave the last valid configuration active and show a reload error.
 

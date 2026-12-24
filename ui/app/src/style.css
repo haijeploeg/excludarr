@@ -1153,6 +1153,23 @@ button.media-card:focus-visible .poster {
   display: grid;
   gap: 12px;
 }
+.rule-list > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rule-list .rule-row {
+  flex: 1;
+  min-width: 0;
+}
+.run-now {
+  flex: none;
+}
+.run-steps {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
 .rule-row {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) auto;
@@ -1249,6 +1266,7 @@ button.media-card:focus-visible .poster {
 }
 .side-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
 }
 .side-actions .primary {
@@ -1815,6 +1833,11 @@ dialog::backdrop {
   }
   .picker {
     margin-left: 0;
+  }
+  .rule-list > li {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
   }
   .rule-row {
     grid-template-columns: minmax(0, 1fr);
