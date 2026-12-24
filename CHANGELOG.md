@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v3.2.0 (2026-12-24)
+
+### Documentation
+
+- Cover every installation method in the README
+  ([`de95535`](https://github.com/haijeploeg/excludarr/commit/de95535298cc660fc4b8a3f742303784102cc5ef))
+
+### Features
+
+- **ui**: Add an Active checkbox to rules and split reclaimable space
+  ([`af7bfed`](https://github.com/haijeploeg/excludarr/commit/af7bfed9cf4b53607fc057c4741bba30771da310))
+
+
 ## v3.1.0 (2026-12-24)
 
 ### Documentation
