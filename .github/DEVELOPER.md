@@ -67,13 +67,15 @@ Edit `docs/demo/demo.tape` to change the script and `docs/demo/excludarr.yml` fo
 
 Work lands on `develop`: open PRs (Renovate included) against `develop`, where lint and
 tests run but nothing is released. To release, open a PR from `develop` into `main` and merge
-it with **Create a merge commit**. Never rebase-merge that PR: a merge commit keeps the
-`develop` commits unchanged on `main`, so the next release PR contains only new work and
-nothing has to be synced back.
+it.
+
+Every PR is merged with **Create a merge commit**, the only method the repository allows. It
+keeps commits unchanged across branches, so the next release PR contains only new work and
+nothing has to be synced back. `git log --first-parent` shows one line per PR.
 
 The release commit (version bump and changelog) exists only on `main`; the version in
 `pyproject.toml` on `develop` is therefore the one of the last release it was branched from,
-which is harmless. PRs into `develop` are still rebase-only (enforced by its ruleset).
+which is harmless.
 
 Releases are fully automatic. Every push to `main` runs lint and tests; when they pass,
 [python-semantic-release](https://python-semantic-release.readthedocs.io/) reads the
@@ -88,8 +90,8 @@ next version:
 On a release it bumps the version in `pyproject.toml` and `src/excludarr/__init__.py`, updates
 `CHANGELOG.md`, tags `vX.Y.Z`, creates the GitHub release, publishes to PyPI (trusted
 publishing) and pushes `ghcr.io/haijeploeg/excludarr` with the `X.Y.Z`, `X.Y`, `X` and `latest`
-tags. PRs into `develop` are merged with "Rebase and merge" only, so every commit in a PR
-lands on `develop` (and later on `main`) as is: give each commit a conventional message.
+tags. The merge commits themselves are skipped; the commits inside each PR decide the version and
+fill the changelog, so give each commit a conventional message.
 
 
 ## Daemon and scheduler
