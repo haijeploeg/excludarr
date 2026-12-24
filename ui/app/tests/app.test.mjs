@@ -1080,3 +1080,56 @@ test("stats page shows what was freed over time and an empty state without histo
   assert.match(document.body.textContent, /No stats yet/);
   assert.equal(document.querySelector(".figure"), null);
 });
+
+test("Run now previews, confirms and runs only active rules", async (t) => {
+  const rule = { name: "Remove", target: "radarr", action: "delete_files", grace_period: "14d", when: { has_file: true }, preview: false };
+  const match = (id, next_step, extra = {}) => ({ key: `radarr:movie:${id}`, title: `Movie ${id}`, size_bytes: 1024, rule: "Remove", next_step, ...extra });
+  const { dom, document, calls, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": {
+      revision: "current",
+      data: { rules: [rule, { ...rule, name: "Draft", preview: true }, { ...rule, name: "Paused", enabled: false }] },
+      secrets: {},
+    },
+    "/api/runtime": {},
+    "/api/preview": {
+      revision: "current",
+      rules: [
+        {
+          name: "Remove",
+          matches: [match(1, "execute"), match(2, "queue"), match(3, "queue"), match(4, "wait"), match(5, "protected"), match(6, "wait", { matched: false })],
+        },
+      ],
+      summary: {},
+    },
+    "/api/rules/run": { executed: 1, queued: 2, failed: 0, warnings: 0 },
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/rules";
+  await settle();
+  const buttons = () => [...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "Run now");
+  const runs = () => calls.filter((c) => c.url === "/api/rules/run");
+  assert.deepEqual(buttons().map((b) => b.disabled), [false, true, true]);
+  buttons()[0].click();
+  await settle();
+  const dialog = document.querySelector("dialog");
+  assert.match(dialog.textContent, /Run “Remove” now\?/);
+  assert.match(dialog.textContent, /Delete files now: 1 title · 1\.0 KB/);
+  assert.match(dialog.textContent, /Enter the grace queue: 2 titles/);
+  assert.match(dialog.textContent, /Keep waiting in the grace queue: 1 title/);
+  assert.equal(runs().length, 0);
+  dialog.querySelector("button.danger").click();
+  await settle();
+  assert.deepEqual(JSON.parse(runs()[0].options.body), { name: "Remove", revision: "current", confirmed: true });
+  assert.equal(document.querySelector("dialog"), null);
+  assert.match(document.body.textContent, /“Remove” ran: 1 done, 2 added to the grace queue\./);
+
+  // The editor offers it too, but never for unsaved edits.
+  dom.window.location.hash = "#/rules/Remove";
+  await settle();
+  assert.equal(buttons()[0].disabled, false);
+  document.querySelector("#rule-form [role=radio][aria-checked=false]").click();
+  await settle();
+  assert.equal(buttons()[0].disabled, true);
+  assert.match(document.body.textContent, /Save your changes before running this rule/);
+});

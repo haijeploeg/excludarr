@@ -381,6 +381,41 @@ def create_app(
             previews.clear()
             return result
 
+    @app.post("/api/rules/run")
+    def run_rule(body: dict):
+        from excludarr.locking import WorkBusy
+        from excludarr.web import service
+
+        name, revision = body.get("name"), body.get("revision")
+        if not isinstance(name, str) or not isinstance(revision, str):
+            raise ConfigError("Select a rule to run")
+        if body.get("confirmed") is not True:
+            raise ConfigError("Confirm the run before continuing")
+        with context() as (config, current, repo):
+            with preview_lock:
+                previewed = (revision, name) in previews
+            if revision != current or not previewed:
+                raise ConfigConflict("Preview the current saved rule before running it")
+            rule = next(r for r in config.rules if r.name == name)
+            if rule.preview or not rule.enabled:
+                raise ConfigError("Only an active rule can run; activate it first")
+
+            def acquired():
+                # One preview allows one run, but a busy lock leaves the preview usable.
+                with preview_lock:
+                    previews.discard((revision, name))
+
+            try:
+                return service.run_rule(config, repo, name, acquired)
+            except WorkBusy as error:
+                raise ConfigConflict(
+                    "Another run is active; try again when it has finished"
+                ) from error
+            except Exception as error:
+                raise ConfigError(
+                    "Run failed; check integration connections, and Activity for completed actions"
+                ) from error
+
     @app.get("/api/records/{kind}")
     def records(kind: str):
         with context() as (config, _revision, repo):

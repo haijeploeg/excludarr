@@ -834,3 +834,83 @@ def test_readding_a_series_keeps_its_monitored_seasons(tmp_path, monitored, opti
     assert sent[0]["seasons"] == seasons
     assert sent[0]["addOptions"] == {"monitor": option, "searchForMissingEpisodes": True}
     assert repo.history(1)[0].item_key == "sonarr:series:60"
+
+
+def test_run_now_needs_an_active_previewed_rule_and_respects_the_grace_period(
+    tmp_path, respx_mock, monkeypatch
+):
+    from excludarr.locking import execution_lock
+    from excludarr.storage.repo import Repo
+
+    movie = {
+        "id": 1,
+        "title": "Example",
+        "year": 2020,
+        "tmdbId": 11,
+        "monitored": True,
+        "hasFile": True,
+        "sizeOnDisk": 100,
+        "tags": [],
+        "images": [],
+    }
+    respx_mock.get("http://radarr/api/v3/movie").respond(json=[movie])
+    respx_mock.get("http://radarr/api/v3/tag").respond(json=[])
+    respx_mock.get("http://radarr/api/v3/qualityprofile").respond(json=[])
+    rule = {
+        "name": "Waits",
+        "target": "radarr",
+        "action": "unmonitor",
+        "grace_period": "14d",
+        "when": {"has_file": True},
+        "preview": False,
+    }
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    doc = app.state.store.update(
+        {
+            "integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}},
+            "rules": [
+                rule,
+                rule | {"name": "Preview", "preview": True},
+                rule | {"name": "Paused", "enabled": False},
+            ],
+        },
+        "absent",
+    )
+    repo = Repo(f"sqlite:///{tmp_path}/excludarr.db")
+    with TestClient(app) as client:
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+
+        def run(name="Waits", **extra):
+            body = {"name": name, "revision": doc.revision, "confirmed": True} | extra
+            return client.post("/api/rules/run", headers=headers, json=body)
+
+        assert run().status_code == 409  # no preview yet
+        preview = client.post("/api/preview", headers=headers, json={})
+        assert preview.status_code == 200, preview.text
+        assert run(confirmed=False).status_code == 422
+        assert run(revision="old").status_code == 409
+        assert run("Preview").status_code == 422
+        assert run("Paused").status_code == 422
+        assert run("Missing").status_code == 409
+        with execution_lock(f"sqlite:///{tmp_path}/excludarr.db"):
+            busy = run()
+        assert busy.status_code == 409
+        assert "Another run is active" in busy.json()["detail"]
+        assert not repo.queue_all()
+
+        response = run()
+        assert response.status_code == 200, response.text
+        assert response.json() == {"executed": 0, "queued": 1, "failed": 0, "warnings": 0}
+        assert [(q.rule, q.item_key) for q in repo.queue_all()] == [("Waits", "radarr:movie:1")]
+        assert run().status_code == 409  # one preview allows one run
+
+        client.post("/api/preview", headers=headers, json={"rule": "Waits"})
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("private-key")
+
+        monkeypatch.setattr("excludarr.web.service.run_rule", fail)
+        response = run()
+        assert response.status_code == 422
+        assert "Activity" in response.json()["detail"]
+        assert "private-key" not in response.text
