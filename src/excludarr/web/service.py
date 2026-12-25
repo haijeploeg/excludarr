@@ -327,3 +327,25 @@ def run_rule(config, repo, name, on_acquired):
         "failed": summary["failed"],
         "warnings": summary["cleanup_warnings"],
     }
+
+
+def run_queued(config, repo, rows):
+    """Act now on queued (rule, item key) pairs. Rules are checked again; nothing else is touched."""
+    clients = Clients.from_config(config)
+    try:
+        reports = execute_rules(
+            Context(config, clients, repo, datetime.now(UTC)),
+            dry_run=False,
+            rule_names=frozenset(rule for rule, _ in rows),
+            only_queued=frozenset(rows),
+        )
+    finally:
+        clients.close()
+    summary = reporting.run_document(reports, dry_run=False)["summary"]
+    return {
+        "executed": sum(len(report.executed) for report in reports) - summary["failed"],
+        "failed": summary["failed"],
+        "dropped": sum(len(report.dropped) for report in reports),
+        "unknown": sum(len(report.pending) for report in reports),
+        "warnings": summary["cleanup_warnings"],
+    }
