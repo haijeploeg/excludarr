@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v3.4.0 (2026-12-25)
+
+### Features
+
+- **ui**: Act now on selected grace queue titles
+  ([`2695633`](https://github.com/haijeploeg/excludarr/commit/2695633c8728f7bda914bb8e68182cd654acbade))
+
+
 ## v3.3.1 (2026-12-24)
 
 ### Bug Fixes
