@@ -285,6 +285,29 @@ def test_only_queued_ignores_unselected_matches_when_the_grace_period_is_gone(en
     assert [q.item_key for q in env["repo"].queue_all()] == ["radarr:movie:2"]
 
 
+def test_every_action_is_logged_with_its_outcome(env, monkeypatch, caplog):
+    results = {
+        1: ActionResult(True, 100, "done"),
+        2: ActionResult(True, 100, "done", ["seerr: HTTP 403 for key k"]),
+        3: ActionResult(False, 0, "radarr: HTTP 500"),
+    }
+    monkeypatch.setattr(engine, "execute", lambda rule, item, ctx: results[item.arr_id])
+    monkeypatch.setattr(
+        engine, "safe_error", lambda config, e: str(e).replace("key k", "[redacted]")
+    )
+    ctx = env["make"]([rule()], movies=[movie(1), movie(2), movie(3)])
+    with caplog.at_level("INFO", logger="excludarr"):
+        engine.run(ctx, dry_run=False)
+    assert [(r.levelname, r.message) for r in caplog.records] == [
+        ("INFO", "r: delete done for M1 (done)"),
+        (
+            "WARNING",
+            "r: delete done for M2 (done), but cleanup failed: seerr: HTTP 403 for [redacted]",
+        ),
+        ("ERROR", "r: delete failed for M3: radarr: HTTP 500"),
+    ]
+
+
 def test_exception_skips_item(env):
     env["repo"].exception_add("r", "radarr:movie:1", "M1")
     ctx = env["make"]([rule()], movies=[movie(1), movie(2)])

@@ -203,5 +203,5 @@ def execute(rule: Rule, item: MediaItem, ctx: Context) -> ActionResult:
             try:
                 step(item, ctx)
             except Exception as e:  # noqa: BLE001 - side effects never roll back the action
-                errors.append(f"{name}: {e}")
+                errors.append(f"{name}: {str(e).removeprefix(f'{name}: ')}")
     return ActionResult(True, freed, detail, errors)

@@ -112,7 +112,7 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
         if (r.failed) parts.push(`${r.failed} failed (see Activity)`);
         if (r.dropped) parts.push(`${r.dropped} no longer matched and left the queue`);
         if (r.unknown) parts.push(`${r.unknown} still waiting because a condition is unknown`);
-        if (r.warnings) parts.push(`${r.warnings} ${r.warnings === 1 ? "warning" : "warnings"}`);
+        if (r.warnings) parts.push(`${r.warnings} cleanup ${r.warnings === 1 ? "warning" : "warnings"} (see Activity)`);
         notify(`Queue: ${parts.join(", ")}.`);
         setPicked(new Set());
       } finally {
@@ -245,7 +245,7 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
                       <td>{r.action}</td>
                       <td>
                         <span className="result">
-                          <Mark result={!!r.ok} /> {r.ok ? "Done" : "Failed"}
+                          <Mark result={!!r.ok} /> {!r.ok ? "Failed" : r.side_effect_errors?.length ? "Done, cleanup failed" : "Done"}
                         </span>
                         {(r.detail || r.side_effect_errors?.length > 0) && (
                           <small className="block">{[r.detail, ...(r.side_effect_errors || [])].filter(Boolean).join(" · ")}</small>
