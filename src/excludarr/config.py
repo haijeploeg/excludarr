@@ -57,6 +57,11 @@ class Integration(BaseModel):
     _url = field_validator("url")(_normalize_url)
 
 
+class SeerrIntegration(Integration):
+    # Send Seerr's CSRF token with changes; needed when CSRF Protection is on in Seerr.
+    csrf: bool = False
+
+
 class PlexIntegration(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -74,7 +79,7 @@ class Integrations(BaseModel):
     radarr: Integration | None = None
     sonarr: Integration | None = None
     tautulli: Integration | None = None
-    seerr: Integration | None = None
+    seerr: SeerrIntegration | None = None
     plex: PlexIntegration | None = None
 
     @model_validator(mode="after")

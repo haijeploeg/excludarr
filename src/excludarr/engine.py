@@ -287,6 +287,14 @@ def run(
             restore=readd_fields(m.item) if res.ok and rule.action == "delete" else None,
         )
         report.executed.append((m, res))
+        what = f"{rule.name}: {rule.action} {'done' if res.ok else 'failed'} for {m.item.title}"
+        if not res.ok:
+            log.error("%s: %s", what, safe_error(ctx.config, res.detail))
+        elif res.side_effect_errors:
+            errors = safe_error(ctx.config, "; ".join(res.side_effect_errors))
+            log.warning("%s (%s), but cleanup failed: %s", what, res.detail, errors)
+        else:
+            log.info("%s (%s)", what, res.detail)
         if res.ok and rule.action in REMOVING:
             removed.add(_series_key(m.item.key) if m.item.kind == "series" else m.item.key)
         return res.ok
