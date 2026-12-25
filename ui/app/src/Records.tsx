@@ -1,17 +1,19 @@
 import { useEffect, useState } from "react";
-import { History, Hourglass, RefreshCw, ShieldCheck } from "lucide-react";
+import { History, Hourglass, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import { api, type Json } from "./api";
 import type { Shared } from "./types";
-import { bytes, relative, when } from "./lib";
+import { ACTIONS, bytes, relative, when } from "./lib";
 import { Empty, Mark, Modal, Toolbar, ToolButton } from "./ui";
 import { Evidence } from "./Library";
+import { clearPreview } from "./preview";
+import { count, freesSpace, runBlocked } from "./Rules";
 
 const PAGES = {
   queue: {
     api: "Grace queue",
     icon: Hourglass,
     empty: "The grace queue is empty",
-    help: "Titles wait here when an active rule has a grace period. Rescue them before they are due.",
+    help: "Titles wait here when an active rule has a grace period. Rescue them before they are due, or select titles to act on them now.",
   },
   exceptions: {
     api: "Exceptions",
@@ -27,6 +29,9 @@ const PAGES = {
   },
 };
 
+const rowKey = (r: Json) => `${r.rule}\n${r.item_key}`;
+/** Adds up sizes, counting a title queued by two rules once. */
+const total = (rows: Json[]) => [...new Map(rows.map((r) => [r.item_key, r.size_bytes || 0])).values()].reduce((a, b) => a + b, 0);
 const names = (labels: string[]) => labels.join(", ");
 
 /** Three-valued: a list of providers, an empty list (not streaming) or null (unknown). */
@@ -45,18 +50,37 @@ function Streaming({ status }: { status: Json | undefined }) {
   return <>{`${before} · ${after}`}</>;
 }
 
-export function Records({ page, work, busy }: Shared & { page: keyof typeof PAGES }) {
+export function Records({ page, work, busy, doc, notify }: Shared & { page: keyof typeof PAGES }) {
   const meta = PAGES[page];
   const [items, setItems] = useState<Json[] | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [statuses, setStatuses] = useState<Record<string, Json> | null>(null);
   const [restore, setRestore] = useState<Json | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirm, setConfirm] = useState(false);
+  const ruleOf = (name: string): Json | undefined => (doc.data.rules || []).find((r: Json) => r.name === name);
+  const blocked = (r: Json) => {
+    const rule = ruleOf(r.rule);
+    return rule ? runBlocked(rule) : "This rule no longer exists.";
+  };
+  // Derived from the loaded rows, so a title that left the queue is never selected.
+  const selectable = page === "queue" ? (items || []).filter((r) => !blocked(r)) : [];
+  const chosen = selectable.filter((r) => picked.has(rowKey(r)));
+  const allPicked = selectable.length > 0 && chosen.length === selectable.length;
+  const freed = total(chosen.filter((r) => freesSpace(ruleOf(r.rule)!)));
+  const toggle = (key: string) =>
+    setPicked((old) => {
+      const next = new Set(old);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   const load = () =>
     work(async () => {
       setItems((await api("/records/" + encodeURIComponent(meta.api))).items || []);
     });
   useEffect(() => {
     setItems(null);
+    setPicked(new Set());
     load();
   }, [page]);
   // Streaming status is slow (JustWatch, Radarr, Sonarr): load it after the table, in one call.
@@ -75,6 +99,28 @@ export function Records({ page, work, busy }: Shared & { page: keyof typeof PAGE
     work(async () => {
       setWarnings((await api(path, body)).warnings || []);
       setItems((await api("/records/" + encodeURIComponent(meta.api))).items || []);
+    });
+  const runChosen = () =>
+    work(async () => {
+      try {
+        const r = await api("/queue/run", {
+          items: chosen.map(({ rule, item_key }) => ({ rule, item_key })),
+          revision: doc.revision,
+          confirmed: true,
+        });
+        const parts = [`${r.executed} done`];
+        if (r.failed) parts.push(`${r.failed} failed (see Activity)`);
+        if (r.dropped) parts.push(`${r.dropped} no longer matched and left the queue`);
+        if (r.unknown) parts.push(`${r.unknown} still waiting because a condition is unknown`);
+        if (r.warnings) parts.push(`${r.warnings} ${r.warnings === 1 ? "warning" : "warnings"}`);
+        notify(`Queue: ${parts.join(", ")}.`);
+        setPicked(new Set());
+      } finally {
+        // Also after an error: some actions may have completed, and the banner is behind the dialog.
+        clearPreview();
+        setConfirm(false);
+        setItems((await api("/records/" + encodeURIComponent(meta.api))).items || []);
+      }
     });
   return (
     <>
@@ -100,6 +146,15 @@ export function Records({ page, work, busy }: Shared & { page: keyof typeof PAGE
               <thead>
                 {page === "queue" ? (
                   <tr>
+                    <th>
+                      <input
+                        type="checkbox"
+                        aria-label="Select all titles"
+                        disabled={busy || !selectable.length}
+                        checked={allPicked}
+                        onChange={() => setPicked(new Set(allPicked ? [] : selectable.map(rowKey)))}
+                      />
+                    </th>
                     <th>Title</th>
                     <th>Rule</th>
                     <th>Due</th>
@@ -135,7 +190,17 @@ export function Records({ page, work, busy }: Shared & { page: keyof typeof PAGE
               <tbody>
                 {items.map((r, i) =>
                   page === "queue" ? (
-                    <tr key={i}>
+                    <tr key={rowKey(r)}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${r.title} for ${r.rule}`}
+                          title={blocked(r) || undefined}
+                          disabled={busy || !!blocked(r)}
+                          checked={picked.has(rowKey(r)) && !blocked(r)}
+                          onChange={() => toggle(rowKey(r))}
+                        />
+                      </td>
                       <td>
                         {r.evidence?.length ? (
                           <details className="queue-why">
@@ -202,7 +267,53 @@ export function Records({ page, work, busy }: Shared & { page: keyof typeof PAGE
             </table>
           </div>
         )}
+        {chosen.length > 0 && (
+          <div className="select-bar" role="group" aria-label="Selection">
+            <strong role="status">
+              {chosen.length} selected{freed ? ` · ${bytes(freed)}` : ""}
+            </strong>
+            <button onClick={() => setPicked(new Set())}>Clear</button>
+            <button className="danger" disabled={busy} onClick={() => setConfirm(true)}>
+              <Play size={15} aria-hidden /> Act now
+            </button>
+          </div>
+        )}
       </div>
+      <Modal
+        open={confirm && chosen.length > 0}
+        onClose={() => setConfirm(false)}
+        title={`Act on ${count(chosen.length)} now?`}
+        footer={
+          <>
+            <button onClick={() => setConfirm(false)}>Cancel</button>
+            <button className="danger" disabled={busy} onClick={runChosen}>
+              {busy ? "Running…" : "Act now"}
+            </button>
+          </>
+        }
+      >
+        <ul className="run-steps">
+          {[...new Set(chosen.map((r) => r.rule as string))].map((name) => {
+            const rows = chosen.filter((r) => r.rule === name);
+            const rule = ruleOf(name)!;
+            return (
+              <li key={name}>
+                <strong>
+                  {ACTIONS[rule.action]?.label || rule.action}: {count(rows.length)}
+                  {freesSpace(rule) ? ` · ${bytes(total(rows))}` : ""}
+                </strong>
+                <small className="block">
+                  {name}: {names(rows.map((r) => r.title))}
+                </small>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="help">
+          This changes your real library and skips the rest of the grace period. Each rule is checked again first; a title that no
+          longer matches is left alone.
+        </p>
+      </Modal>
       <Modal
         open={!!restore}
         onClose={() => setRestore(null)}
