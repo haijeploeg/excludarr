@@ -59,6 +59,14 @@ function ConnectionForm({
           />
         </Field>
       )}
+      {name === "seerr" && (
+        <Field label="CSRF Protection" help="Turn this on when CSRF Protection is on in Seerr (Settings > Network). Without it, Seerr refuses to remove requests.">
+          <label className="check">
+            <input type="checkbox" checked={value.csrf === true} onChange={(e) => onChange({ ...value, csrf: e.target.checked })} />
+            Send a CSRF token with changes
+          </label>
+        </Field>
+      )}
       <Field label="Certificates">
         <label className="check">
           <input

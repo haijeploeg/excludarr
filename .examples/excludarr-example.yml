@@ -27,6 +27,7 @@ integrations:
   seerr:                         # requests: requested_by, requested_more_than, ...
     url: http://seerr:5055
     api_key: ${SEERR_API_KEY}
+    # csrf: true                 # when CSRF Protection is on in Seerr (Settings > Network)
   plex:                          # "Leaving Soon" collection + library refresh
     url: http://plex:32400
     token: ${PLEX_TOKEN}

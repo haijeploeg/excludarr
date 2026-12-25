@@ -379,6 +379,12 @@ Excludarr sends one summary per event per run through [Apprise](https://github.c
 so Discord, Telegram, ntfy, Pushover, email, Slack, Gotify and many more work.
 Each channel picks its events: `leaving_soon`, `action_done`, `action_failed`,
 `left_queue`, `run_failed` and `list_failed`. Previews and dry runs send nothing.
+`action_failed` also reports cleanup warnings: the action itself is done, but a follow-up step such as
+removing the Seerr request failed. Activity and the log of `web` and `daemon` show each one.
+
+When **CSRF Protection** is on in Seerr (Settings > Network), removing requests fails with
+`seerr: HTTP 403`. Set `csrf: true` under `integrations.seerr`, or tick **Send a CSRF token with
+changes** in Settings > Connections, and Excludarr sends the token Seerr asks for.
 
 ```yaml
 notifications:

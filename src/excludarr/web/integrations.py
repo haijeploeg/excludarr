@@ -5,7 +5,15 @@ from urllib.parse import urlsplit
 from pydantic import ValidationError
 
 from excludarr.clients.http import HttpClient, IntegrationError
-from excludarr.config import ConfigError, Integration, PlexIntegration, _subst
+from excludarr.config import ConfigError, Integration, PlexIntegration, SeerrIntegration, _subst
+
+_MODELS = {
+    "radarr": Integration,
+    "sonarr": Integration,
+    "tautulli": Integration,
+    "seerr": SeerrIntegration,
+    "plex": PlexIntegration,
+}
 
 
 def reject_new_env_refs(stored, draft):
@@ -25,7 +33,7 @@ def _origin(url):
 
 
 def check_connection(store, name, patch):
-    if name not in {"radarr", "sonarr", "tautulli", "seerr", "plex"}:
+    if name not in _MODELS:
         raise ConfigError("Unknown integration")
     content = store._bytes()
     raw = store._tree(content) if content is not None else {}
@@ -42,7 +50,7 @@ def check_connection(store, name, patch):
         raise ConfigError("Enter the API key or token again to test a different address")
     candidate = _subst(dict(stored) | patch)
     try:
-        cfg = (PlexIntegration if name == "plex" else Integration).model_validate(candidate)
+        cfg = _MODELS[name].model_validate(candidate)
         url = urlsplit(cfg.url)
         if not url.hostname or url.username or url.password or url.query or url.fragment:
             raise ConfigError("Use an integration URL without credentials, query or fragment")
