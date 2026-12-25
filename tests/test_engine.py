@@ -246,6 +246,45 @@ def test_queued_item_no_longer_matching_is_dropped(env):
     assert env["plex"].calls == [("remove", "radarr:movie:1", "Leaving Soon")]
 
 
+def test_only_queued_acts_on_selected_rows_before_they_are_due(env):
+    rules = [rule(grace_period="14d", leaving_soon_collection=True), rule("other")]
+    repo = env["repo"]
+    for n in (1, 2, 3, 4, 5):
+        repo.queue_add("r", f"radarr:movie:{n}", f"M{n}", 100, NOW + timedelta(days=9))
+    repo.exception_add("r", "radarr:movie:5", "M5")
+    # 1 is selected, 2 is not, 3 no longer matches, 4 is not selected and no longer matches,
+    # 5 is protected, 6 matches but was never queued.
+    movies = [movie(1), movie(2), movie(3, monitored=False), movie(4, monitored=False)]
+    ctx = env["make"](rules, movies=[*movies, movie(5), movie(6)])
+    selected = frozenset(("r", f"radarr:movie:{n}") for n in (1, 3, 5, 6))
+    [report] = engine.run(ctx, dry_run=False, rule_names=frozenset({"r"}), only_queued=selected)
+    assert env["executed"] == [("r", "radarr:movie:1")]
+    assert report.dropped == ["M3", "M5"] and report.queued == []
+    assert sorted(repo.queue_for("r")) == ["radarr:movie:2", "radarr:movie:4"]
+
+
+def test_only_queued_keeps_unknown_and_failed_rows(env):
+    rules = [rule(grace_period="14d", when={"year": {"min": 1990}})]
+    for n in (1, 2):
+        env["repo"].queue_add("r", f"radarr:movie:{n}", f"M{n}", 100, NOW + timedelta(days=9))
+    env["fail"].add("radarr:movie:2")
+    ctx = env["make"](rules, movies=[movie(1, year=None), movie(2)])
+    selected = frozenset({("r", "radarr:movie:1"), ("r", "radarr:movie:2")})
+    [report] = engine.run(ctx, dry_run=False, only_queued=selected)
+    assert env["executed"] == [("r", "radarr:movie:2")]
+    assert [m.item.key for m, _ in report.pending] == ["radarr:movie:1"]
+    assert len(env["repo"].queue_all()) == 2
+
+
+def test_only_queued_ignores_unselected_matches_when_the_grace_period_is_gone(env):
+    for n in (1, 2):
+        env["repo"].queue_add("r", f"radarr:movie:{n}", f"M{n}", 100, NOW + timedelta(days=9))
+    ctx = env["make"]([rule()], movies=[movie(1), movie(2), movie(3)])
+    engine.run(ctx, dry_run=False, only_queued=frozenset({("r", "radarr:movie:1")}))
+    assert env["executed"] == [("r", "radarr:movie:1")]
+    assert [q.item_key for q in env["repo"].queue_all()] == ["radarr:movie:2"]
+
+
 def test_exception_skips_item(env):
     env["repo"].exception_add("r", "radarr:movie:1", "M1")
     ctx = env["make"]([rule()], movies=[movie(1), movie(2)])

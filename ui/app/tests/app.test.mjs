@@ -1133,3 +1133,51 @@ test("Run now previews, confirms and runs only active rules", async (t) => {
   assert.equal(buttons()[0].disabled, true);
   assert.match(document.body.textContent, /Save your changes before running this rule/);
 });
+
+test("Grace queue acts now on selected titles after confirmation", async (t) => {
+  const rule = { name: "Remove", target: "radarr", action: "delete_files", grace_period: "14d", when: { has_file: true }, preview: false };
+  const row = (id, name = "Remove") => ({ rule: name, item_key: `radarr:movie:${id}`, title: `Movie ${id}`, size_bytes: 1024, due_at: "2099-01-01T00:00:00Z" });
+  const routes = {
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "current", data: { rules: [rule, { ...rule, name: "Paused", enabled: false }] }, secrets: {} },
+    "/api/runtime": {},
+    "/api/records/Grace%20queue": { items: [row(1), row(2), row(3), row(4, "Paused")] },
+    "/api/records/Grace queue": { items: [] },
+    "/api/records/Exceptions": { items: [] },
+    "/api/queue/run": { executed: 1, failed: 0, dropped: 1, unknown: 0, warnings: 0 },
+  };
+  const { dom, document, calls, settle } = await render(routes);
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/queue";
+  await settle();
+  const boxes = () => [...document.querySelectorAll("tbody input[type=checkbox]")];
+  const runs = () => calls.filter((c) => c.url === "/api/queue/run");
+  const act = () => document.querySelector(".select-bar button.danger");
+  assert.deepEqual(boxes().map((b) => b.disabled), [false, false, false, true]);
+  assert.equal(act(), null);
+  document.querySelector("thead input").click();
+  await settle();
+  assert.deepEqual(boxes().map((b) => b.checked), [true, true, true, false]);
+  boxes()[1].click();
+  await settle();
+  assert.match(document.querySelector(".select-bar").textContent, /2 selected · 2\.0 KB/);
+  act().click();
+  await settle();
+  const dialog = document.querySelector("dialog");
+  assert.match(dialog.textContent, /Act on 2 titles now\?/);
+  assert.match(dialog.textContent, /Delete files: 2 titles · 2\.0 KB/);
+  assert.match(dialog.textContent, /Movie 1, Movie 3/);
+  assert.equal(runs().length, 0);
+  routes["/api/records/Grace%20queue"] = { items: [row(2), row(4, "Paused")] };
+  dialog.querySelector("button.danger").click();
+  await settle();
+  assert.deepEqual(JSON.parse(runs()[0].options.body), {
+    items: [1, 3].map((id) => ({ rule: "Remove", item_key: `radarr:movie:${id}` })),
+    revision: "current",
+    confirmed: true,
+  });
+  assert.equal(document.querySelector("dialog"), null);
+  assert.equal(document.querySelector(".select-bar"), null);
+  assert.match(document.body.textContent, /Queue: 1 done, 1 no longer matched and left the queue\./);
+  assert.equal(boxes().length, 2);
+});

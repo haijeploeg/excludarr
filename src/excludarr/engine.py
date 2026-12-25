@@ -195,6 +195,8 @@ def run(
     rule_filter: str | None = None,
     target_filter: str | None = None,
     rule_names: frozenset[str] | None = None,
+    # (rule, item key) pairs: act on these queued titles now, due or not, and on nothing else.
+    only_queued: frozenset[tuple[str, str]] | None = None,
     should_stop: Callable[[], bool] = lambda: False,
     on_rule_start: Callable[[Rule], None] | None = None,
     on_rule_complete: Callable[[RuleReport], None] | None = None,
@@ -351,7 +353,10 @@ def run(
             key: row
             for key, row in ctx.repo.queue_for(rule.name).items()
             if key.startswith(target_prefix)
+            and (only_queued is None or (rule.name, key) in only_queued)
         }
+        if only_queued is not None:
+            matches = [m for m in matches if m.item.key in queue]
         by_key = {i.key: i for i in items}
 
         def drop(key: str, title: str, rule=rule, by_key=by_key, report=report) -> None:
@@ -389,7 +394,7 @@ def run(
                 report.queued.append((m, due_at))
                 if rule.leaving_soon_collection and (warning := _collection(ctx, m.item, add=True)):
                     report.warnings.append(warning)
-            elif q.due_at <= ctx.now:
+            elif only_queued is not None or q.due_at <= ctx.now:
                 due.append(m)
             else:
                 report.pending.append((m, q.due_at))

@@ -381,9 +381,21 @@ def create_app(
             previews.clear()
             return result
 
+    @contextmanager
+    def run_errors():
+        from excludarr.locking import WorkBusy
+
+        try:
+            yield
+        except WorkBusy as error:
+            raise ConfigConflict("Another run is active; try again when it has finished") from error
+        except Exception as error:
+            raise ConfigError(
+                "Run failed; check integration connections, and Activity for completed actions"
+            ) from error
+
     @app.post("/api/rules/run")
     def run_rule(body: dict):
-        from excludarr.locking import WorkBusy
         from excludarr.web import service
 
         name, revision = body.get("name"), body.get("revision")
@@ -405,16 +417,39 @@ def create_app(
                 with preview_lock:
                     previews.discard((revision, name))
 
-            try:
+            with run_errors():
                 return service.run_rule(config, repo, name, acquired)
-            except WorkBusy as error:
-                raise ConfigConflict(
-                    "Another run is active; try again when it has finished"
-                ) from error
-            except Exception as error:
-                raise ConfigError(
-                    "Run failed; check integration connections, and Activity for completed actions"
-                ) from error
+
+    @app.post("/api/queue/run")
+    def run_queued(body: dict):
+        from excludarr.web import service
+
+        items = body.get("items")
+        if (
+            not isinstance(items, list)
+            or not items
+            or not all(
+                isinstance(i, dict)
+                and isinstance(i.get("rule"), str)
+                and isinstance(i.get("item_key"), str)
+                for i in items
+            )
+        ):
+            raise ConfigError("Select queued titles")
+        if body.get("confirmed") is not True:
+            raise ConfigError("Confirm the run before continuing")
+        rows = {(i["rule"], i["item_key"]) for i in items}
+        with context() as (config, current, repo):
+            # The user confirmed the actions of the rules as they were loaded.
+            if body.get("revision") != current:
+                raise ConfigConflict("The rules changed; reload the page and try again")
+            if not rows <= {(q.rule, q.item_key) for q in repo.queue_all()}:
+                raise ConfigConflict("A title is no longer queued; reload the queue")
+            active = {r.name for r in config.rules if r.enabled and not r.preview}
+            if inactive := sorted({rule for rule, _ in rows} - active):
+                raise ConfigError(f"Not an active rule: {', '.join(inactive)}; activate it first")
+            with run_errors():
+                return service.run_queued(config, repo, rows)
 
     @app.get("/api/records/{kind}")
     def records(kind: str):

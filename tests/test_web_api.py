@@ -914,3 +914,76 @@ def test_run_now_needs_an_active_previewed_rule_and_respects_the_grace_period(
         assert response.status_code == 422
         assert "Activity" in response.json()["detail"]
         assert "private-key" not in response.text
+
+
+def test_queue_run_acts_on_selected_titles_only(tmp_path, respx_mock, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from excludarr.actions import ActionResult
+    from excludarr.locking import execution_lock
+    from excludarr.storage.repo import Repo
+
+    movies = [
+        {"id": n, "title": f"M{n}", "year": 2020, "tmdbId": n, "monitored": n != 3,
+         "hasFile": True, "sizeOnDisk": 100, "tags": [], "images": []}
+        for n in (1, 2, 3)
+    ]  # fmt: skip
+    respx_mock.get("http://radarr/api/v3/movie").respond(json=movies)
+    respx_mock.get("http://radarr/api/v3/tag").respond(json=[])
+    respx_mock.get("http://radarr/api/v3/qualityprofile").respond(json=[])
+    acted = []
+
+    def fake_execute(rule, item, ctx):
+        acted.append((rule.name, item.key))
+        return ActionResult(True, 100, "done")
+
+    monkeypatch.setattr("excludarr.engine.execute", fake_execute)
+    rule = {
+        "name": "Waits",
+        "target": "radarr",
+        "action": "delete_files",
+        "grace_period": "14d",
+        "when": {"monitored": True},
+        "preview": False,
+    }
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    doc = app.state.store.update(
+        {
+            "integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}},
+            "rules": [rule, rule | {"name": "Paused", "enabled": False}],
+        },
+        "absent",
+    )
+    repo = Repo(f"sqlite:///{tmp_path}/excludarr.db")
+    due = datetime.now(UTC) + timedelta(days=9)
+    for n in (1, 2, 3):
+        repo.queue_add("Waits", f"radarr:movie:{n}", f"M{n}", 100, due)
+    repo.queue_add("Paused", "radarr:movie:1", "M1", 100, due)
+
+    def pick(*ids, rule="Waits"):
+        return [{"rule": rule, "item_key": f"radarr:movie:{n}"} for n in ids]
+
+    with TestClient(app) as client:
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+
+        def run(items, **extra):
+            body = {"items": items, "revision": doc.revision, "confirmed": True} | extra
+            return client.post("/api/queue/run", headers=headers, json=body)
+
+        for bad in ([], None, "x", [1], [{"rule": "Waits"}], [{"rule": [], "item_key": "x"}]):
+            assert run(bad).status_code == 422
+        assert run(pick(1), confirmed=False).status_code == 422
+        assert run(pick(1), revision="old").status_code == 409
+        assert run(pick(1, 9)).status_code == 409  # one is no longer queued
+        assert run(pick(1, rule="Paused")).status_code == 422
+        with execution_lock(f"sqlite:///{tmp_path}/excludarr.db"):
+            assert run(pick(1)).status_code == 409
+        assert acted == []
+
+        response = run(pick(1, 3))
+        assert response.status_code == 200, response.text
+        assert response.json() == {
+            "executed": 1, "failed": 0, "dropped": 1, "unknown": 0, "warnings": 0,
+        }  # fmt: skip
+        assert acted == [("Waits", "radarr:movie:1")]
+        assert list(repo.queue_for("Waits")) == ["radarr:movie:2"]

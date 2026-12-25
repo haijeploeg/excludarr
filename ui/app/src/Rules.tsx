@@ -52,13 +52,16 @@ function Sentence({ rule }: { rule: Json }) {
   );
 }
 
-const count = (n: number) => `${n} ${n === 1 ? "title" : "titles"}`;
+export const count = (n: number) => `${n} ${n === 1 ? "title" : "titles"}`;
 
 /** Why a rule cannot run now, or "" when it can. The server enforces the same rule. */
-function runBlocked(rule: Json) {
+export function runBlocked(rule: Json) {
   if (rule.preview !== false) return "Activate this rule before running it.";
   return rule.enabled === false ? "This rule is paused. Enable it before running it." : "";
 }
+
+/** Whether the rule's action removes files, so its titles free up space. */
+export const freesSpace = (rule: Json) => rule.action === "delete_files" || (rule.action === "delete" && !!rule.delete_files);
 
 /** Preview one saved rule, confirm, then execute it right away. */
 function RunNow({ rule, blocked, busy, work, notify }: Pick<Shared, "busy" | "work" | "notify"> & { rule: Json; blocked: string }) {
@@ -66,7 +69,7 @@ function RunNow({ rule, blocked, busy, work, notify }: Pick<Shared, "busy" | "wo
   const matches: Json[] = (preview?.rules?.find((r: Json) => r.name === rule.name)?.matches || []).filter(acts);
   const step = (name: string) => matches.filter((m) => m.next_step === name);
   const now = step("execute");
-  const frees = rule.action === "delete_files" || (rule.action === "delete" && rule.delete_files);
+  const frees = freesSpace(rule);
   return (
     <>
       <button
