@@ -111,5 +111,15 @@ class HttpClient:
     def put(self, path: str, json: Any = None, params: dict | None = None) -> Any:
         return self._request("PUT", path, json=json, params=params)
 
-    def delete(self, path: str, params: dict | None = None, json: Any = None) -> Any:
-        return self._request("DELETE", path, params=params, json=json)
+    def delete(
+        self,
+        path: str,
+        params: dict | None = None,
+        json: Any = None,
+        headers: dict[str, str] | None = None,
+    ) -> Any:
+        return self._request("DELETE", path, params=params, json=json, headers=headers)
+
+    def cookie(self, name: str) -> str | None:
+        """A cookie the server set earlier on this client."""
+        return next((c.value for c in self._client.cookies.jar if c.name == name), None)

@@ -1181,3 +1181,29 @@ test("Grace queue acts now on selected titles after confirmation", async (t) => 
   assert.match(document.body.textContent, /Queue: 1 done, 1 no longer matched and left the queue\./);
   assert.equal(boxes().length, 2);
 });
+
+test("only the Seerr connection offers the CSRF token option and saves it", async (t) => {
+  const seerr = { url: "http://seerr:5055" };
+  const { dom, document, calls, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "current", data: { rules: [], integrations: { seerr } }, secrets: {} },
+    "/api/runtime": {},
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/settings/connections";
+  await settle();
+  const open = async (label) => {
+    [...document.querySelectorAll("button.service")].find((b) => b.textContent.startsWith(label)).click();
+    await settle();
+    return [...document.querySelectorAll("dialog label.check")].find((l) => l.textContent.includes("CSRF token"))?.querySelector("input");
+  };
+  assert.equal(await open("Radarr"), undefined);
+  const box = await open("Seerr");
+  assert.equal(box.checked, false);
+  box.click();
+  await settle();
+  document.querySelector("dialog button[type=submit]").click();
+  await settle();
+  const saved = calls.find((c) => c.options?.method === "PATCH");
+  assert.deepEqual(JSON.parse(saved.options.body).patch, { integrations: { seerr: { ...seerr, csrf: true } } });
+});

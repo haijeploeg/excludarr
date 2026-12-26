@@ -4,8 +4,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from excludarr.clients.http import HttpClient
-from excludarr.config import Integration
+from excludarr.clients.http import HttpClient, IntegrationError
+from excludarr.config import SeerrIntegration
 
 TAKE = 100
 
@@ -52,7 +52,8 @@ def _parse(r: dict) -> SeerrRequest:
 
 
 class SeerrClient:
-    def __init__(self, cfg: Integration, http: HttpClient | None = None):
+    def __init__(self, cfg: SeerrIntegration, http: HttpClient | None = None):
+        self.csrf = cfg.csrf
         self.http = http or HttpClient(
             "seerr", f"{cfg.url}/api/v1", {"X-Api-Key": cfg.api_key}, verify=cfg.verify_ssl
         )
@@ -70,7 +71,30 @@ class SeerrClient:
                 return out
 
     def delete_media(self, media_id: int) -> None:
-        self.http.delete(f"/media/{media_id}")
+        self._delete(f"/media/{media_id}")
 
     def delete_request(self, request_id: int) -> None:
-        self.http.delete(f"/request/{request_id}")
+        self._delete(f"/request/{request_id}")
+
+    def _csrf_headers(self) -> dict[str, str]:
+        """Seerr's CSRF token and its secret; empty when Seerr has no CSRF Protection."""
+        if not self.http.cookie("XSRF-TOKEN"):
+            self.http.get("/status")  # every response sets both cookies
+        token, secret = self.http.cookie("XSRF-TOKEN"), self.http.cookie("_csrf")
+        if not token or not secret:
+            return {}
+        # Set by hand: the cookies are Secure, so httpx never returns them over plain http.
+        return {"X-XSRF-TOKEN": token, "Cookie": f"_csrf={secret}"}
+
+    def _delete(self, path: str) -> None:
+        try:
+            self.http.delete(path, headers=self._csrf_headers() if self.csrf else None)
+        except IntegrationError as e:
+            if e.status != 403 or self.csrf:
+                raise
+            raise IntegrationError(
+                "seerr",
+                "HTTP 403; if CSRF Protection is on in Seerr, turn on the CSRF token option "
+                "(csrf: true) for Seerr in Excludarr",
+                403,
+            ) from e

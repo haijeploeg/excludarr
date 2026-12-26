@@ -1,6 +1,7 @@
 """Authenticated web transport; evaluation remains in the Python core."""
 
 import hmac
+import logging
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -18,6 +19,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from excludarr.config import ConfigError
 from excludarr.config_store import ConfigConflict, ConfigStore
 from excludarr.web.auth import Auth
+
+log = logging.getLogger(__name__)
 
 
 class BrowserHostOnly(TrustedHostMiddleware):
@@ -382,7 +385,8 @@ def create_app(
             return result
 
     @contextmanager
-    def run_errors():
+    def run_errors(config):
+        from excludarr.diagnostics import safe_error
         from excludarr.locking import WorkBusy
 
         try:
@@ -390,6 +394,7 @@ def create_app(
         except WorkBusy as error:
             raise ConfigConflict("Another run is active; try again when it has finished") from error
         except Exception as error:
+            log.error("Run failed: %s", safe_error(config, error))
             raise ConfigError(
                 "Run failed; check integration connections, and Activity for completed actions"
             ) from error
@@ -417,7 +422,7 @@ def create_app(
                 with preview_lock:
                     previews.discard((revision, name))
 
-            with run_errors():
+            with run_errors(config):
                 return service.run_rule(config, repo, name, acquired)
 
     @app.post("/api/queue/run")
@@ -448,7 +453,7 @@ def create_app(
             active = {r.name for r in config.rules if r.enabled and not r.preview}
             if inactive := sorted({rule for rule, _ in rows} - active):
                 raise ConfigError(f"Not an active rule: {', '.join(inactive)}; activate it first")
-            with run_errors():
+            with run_errors(config):
                 return service.run_queued(config, repo, rows)
 
     @app.get("/api/records/{kind}")

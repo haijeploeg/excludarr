@@ -50,10 +50,19 @@ def callback(
 ) -> None:
     state["config"] = config
     state["debug"] = debug
-    logging.basicConfig(level=logging.DEBUG if debug else logging.WARNING)
+    logging.basicConfig(
+        level=logging.DEBUG if debug else logging.WARNING,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     # httpx and urllib3 (Apprise) log request URLs; Tautulli keys and webhook tokens are in them.
     for name in ("httpx", "httpcore", "urllib3"):
         logging.getLogger(name).setLevel(logging.WARNING)
+
+
+def _log_activity() -> None:
+    """Long-running commands have no terminal output, so their log also shows what was done."""
+    if not state["debug"]:
+        logging.getLogger("excludarr").setLevel(logging.INFO)
 
 
 providers_app = typer.Typer(help="Streaming providers.", no_args_is_help=True)
@@ -933,6 +942,8 @@ def daemon_command(
     from excludarr.scheduling import schedule_warnings
     from excludarr.storage.repo import Repo
 
+    _log_activity()
+
     with _command("daemon", OutputFormat.table):
         config, path = load_config(state["config"])
         url = database_url(config, path)
@@ -1023,6 +1034,7 @@ def web_command(
     ] = None,
 ):
     """Start the web interface, including setup without an existing config."""
+    _log_activity()
     import os
 
     import uvicorn

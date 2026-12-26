@@ -34,6 +34,7 @@ def run_messages(reports: list["RuleReport"]) -> dict[str, Message]:
     """Summaries of what the run did, per event; events with nothing to report are absent."""
     sections: dict[str, list[tuple[str, list[str]]]] = {e: [] for e in EVENTS}
     counts = dict.fromkeys(EVENTS, 0)
+    warnings = 0
     for report in reports:
         rule = report.rule
         if rule.preview:
@@ -47,7 +48,7 @@ def run_messages(reports: list["RuleReport"]) -> dict[str, Message]:
                 (f"**{rule.name}** ({action} on {due}, {size})", _titles(titles))
             )
             counts["leaving_soon"] += len(titles)
-        done = [(m, r) for m, r in report.executed if r.ok and not r.side_effect_errors]
+        done = [(m, r) for m, r in report.executed if r.ok]
         if done:
             freed = gb(sum(r.size_freed for _, r in done))
             sections["action_done"].append(
@@ -57,23 +58,38 @@ def run_messages(reports: list["RuleReport"]) -> dict[str, Message]:
                 )
             )
             counts["action_done"] += len(done)
-        failed = [
-            f"{m.item.title}: {'; '.join([r.detail] if not r.ok else r.side_effect_errors)}"
-            for m, r in report.executed
-            if not r.ok or r.side_effect_errors
-        ] + list(report.warnings)
+        failed = [f"{m.item.title}: {r.detail}" for m, r in report.executed if not r.ok]
         if failed:
             sections["action_failed"].append((f"**{rule.name}** ({action})", _titles(failed)))
             counts["action_failed"] += len(failed)
+        # The action itself succeeded here; only a follow-up step in another service did not.
+        cleanup = [
+            f"{m.item.title}: {'; '.join(r.side_effect_errors)}"
+            for m, r in report.executed
+            if r.ok and r.side_effect_errors
+        ] + list(report.warnings)
+        if cleanup:
+            sections["action_failed"].append(
+                (f"**{rule.name}** (action done, cleanup failed)", _titles(cleanup))
+            )
+            warnings += len(cleanup)
         if report.dropped:
             sections["left_queue"].append(
                 (f"**{rule.name}** (no longer matches)", _titles(list(report.dropped)))
             )
             counts["left_queue"] += len(report.dropped)
+    problems = [
+        f"{n} {label}"
+        for n, label in (
+            (counts["action_failed"], "actions failed"),
+            (warnings, "cleanup warnings"),
+        )
+        if n
+    ]
     titles = {
         "leaving_soon": "Excludarr: {} titles leaving soon",
         "action_done": "Excludarr: {} actions done",
-        "action_failed": "Excludarr: {} actions failed",
+        "action_failed": f"Excludarr: {', '.join(problems)}",
         "left_queue": "Excludarr: {} titles left the queue",
     }
     return {

@@ -66,11 +66,14 @@ def test_run_messages_per_event(minimal_cfg):
     msgs = notifications.run_messages([rep])
     assert msgs["leaving_soon"][0] == "Excludarr: 2 titles leaving soon"
     assert "2026-01-08" in msgs["leaving_soon"][1] and "Movie 1" in msgs["leaving_soon"][1]
-    assert msgs["action_done"][0] == "Excludarr: 1 actions done"
-    assert "Done" in msgs["action_done"][1] and "Half" not in msgs["action_done"][1]
-    assert msgs["action_failed"][0] == "Excludarr: 2 actions failed"
-    body = msgs["action_failed"][1]
-    assert "radarr said no" in body and "plex: refresh failed" in body
+    # A failed cleanup step does not make the action itself a failure.
+    assert msgs["action_done"][0] == "Excludarr: 2 actions done"
+    assert "Done" in msgs["action_done"][1] and "Half" in msgs["action_done"][1]
+    assert "1.86 GB freed" in msgs["action_done"][1]
+    assert msgs["action_failed"][0] == "Excludarr: 1 actions failed, 1 cleanup warnings"
+    failed, cleanup = msgs["action_failed"][1].split("\n\n")
+    assert "radarr said no" in failed and "Half" not in failed
+    assert "action done, cleanup failed" in cleanup and "Half: plex: refresh failed" in cleanup
     assert msgs["left_queue"][0] == "Excludarr: 1 titles left the queue"
     assert "Old" in msgs["left_queue"][1] and "no longer matches" in msgs["left_queue"][1]
 
@@ -82,10 +85,10 @@ def test_preview_rule_and_empty_report_produce_nothing(minimal_cfg):
     assert notifications.run_messages([preview, report(cfg)]) == {}
 
 
-def test_warnings_count_as_action_failed(minimal_cfg):
+def test_warnings_are_not_reported_as_failed_actions(minimal_cfg):
     cfg = config(minimal_cfg)
     msgs = notifications.run_messages([report(cfg, warnings=["Leaving Soon update failed"])])
-    assert msgs["action_failed"][0] == "Excludarr: 1 actions failed"
+    assert msgs["action_failed"][0] == "Excludarr: 1 cleanup warnings"
     assert "Leaving Soon update failed" in msgs["action_failed"][1]
 
 
