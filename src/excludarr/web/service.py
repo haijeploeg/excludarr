@@ -9,6 +9,41 @@ from excludarr.facts import Clients, Context
 from excludarr.storage.repo import ALL_RULES
 
 
+def _poster(raw):
+    """Public poster URL of a Radarr movie or Sonarr series, else None."""
+    images = raw.get("images") or []
+    url = next(
+        (i.get("remoteUrl") or i.get("url") for i in images if i.get("coverType") == "poster"), None
+    )
+    if not url:
+        return None
+    # Do not expose private integration URLs or credential-bearing artwork URLs.
+    parsed = urlsplit(url)
+    public = parsed.hostname in ("image.tmdb.org", "artworks.thetvdb.com")
+    return url if parsed.scheme == "https" and public and not parsed.query else None
+
+
+def queue_posters(config, repo):
+    """Poster URL per queued item key; seasons and episodes use the poster of their series."""
+    clients = Clients.from_config(config)
+    try:
+        ids = {}
+        for row in repo.queue_all():
+            target, _, arr_id = row.item_key.split(":")[:3]
+            ids.setdefault(target, {})[row.item_key] = int(arr_id)
+        posters = {}
+        for target, wanted in ids.items():
+            try:
+                titles = clients.radarr.movies() if target == "radarr" else clients.sonarr.series()
+            except Exception:  # noqa: BLE001, S112 - artwork is optional, the queue works without it
+                continue
+            found = {t["id"]: _poster(t) for t in titles}
+            posters |= {key: found[i] for key, i in wanted.items() if found.get(i)}
+        return posters
+    finally:
+        clients.close()
+
+
 def preview(config, repo, rule=None):
     clients = Clients.from_config(config)
     try:
@@ -42,24 +77,8 @@ def preview(config, repo, rule=None):
         posters = {}
         for report in reports:
             for match in report.matches + report.protected:
-                images = match.item.raw.get("images", [])
-                poster = next(
-                    (
-                        i.get("remoteUrl") or i.get("url")
-                        for i in images
-                        if i.get("coverType") == "poster"
-                    ),
-                    None,
-                )
-                # Do not expose private integration URLs or credential-bearing artwork URLs.
-                if poster:
-                    parsed = urlsplit(poster)
-                    if (
-                        parsed.scheme == "https"
-                        and parsed.hostname in ("image.tmdb.org", "artworks.thetvdb.com")
-                        and not parsed.query
-                    ):
-                        posters[match.item.key] = poster
+                if poster := _poster(match.item.raw):
+                    posters[match.item.key] = poster
         for report in doc["rules"]:
             for item in report["matches"]:
                 item["poster"] = posters.get(item["key"])

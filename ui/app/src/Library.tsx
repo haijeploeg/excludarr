@@ -220,7 +220,7 @@ const STATES: [string, string, Tone, (m: Json) => boolean][] = [
   ["?protected", "Protected", "grey", guarded],
 ];
 
-function remembered(name: string, fallback: string) {
+export function remembered(name: string, fallback: string) {
   try {
     return localStorage.getItem(name) || fallback;
   } catch {
@@ -228,7 +228,7 @@ function remembered(name: string, fallback: string) {
   }
 }
 
-function remember(name: string, value: string) {
+export function remember(name: string, value: string) {
   try {
     localStorage.setItem(name, value);
   } catch {

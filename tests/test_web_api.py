@@ -987,3 +987,64 @@ def test_queue_run_acts_on_selected_titles_only(tmp_path, respx_mock, monkeypatc
         }  # fmt: skip
         assert acted == [("Waits", "radarr:movie:1")]
         assert list(repo.queue_for("Waits")) == ["radarr:movie:2"]
+
+
+def test_queue_posters_are_public_urls_and_survive_an_unreachable_arr(tmp_path, respx_mock):
+    from datetime import UTC, datetime
+
+    from excludarr.storage.repo import Repo
+
+    def art(url):
+        return [{"coverType": "fanart", "remoteUrl": "https://image.tmdb.org/f.jpg"}] + [
+            {"coverType": "poster", "remoteUrl": url}
+        ]
+
+    respx_mock.get("http://radarr/api/v3/movie").respond(
+        json=[
+            {"id": 1, "images": art("https://image.tmdb.org/t/p/original/a.jpg")},
+            {"id": 2, "images": art("http://radarr/a.jpg?apikey=private-key")},
+        ]
+    )
+    series = respx_mock.get("http://sonarr/api/v3/series").respond(
+        json=[{"id": 7, "images": art("https://artworks.thetvdb.com/s.jpg")}]
+    )
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    app.state.store.update(
+        {
+            "integrations": {
+                "radarr": {"url": "http://radarr", "api_key": "private-key"},
+                "sonarr": {"url": "http://sonarr", "api_key": "private-key"},
+            }
+        },
+        "absent",
+    )
+    repo = Repo(f"sqlite:///{tmp_path}/excludarr.db")
+    for key in ("radarr:movie:1", "radarr:movie:2", "radarr:movie:3", "sonarr:season:7:2"):
+        repo.queue_add("Waits", key, key, 100, datetime.now(UTC))
+    movie = {"radarr:movie:1": "https://image.tmdb.org/t/p/original/a.jpg"}
+    with TestClient(app) as client:
+        bootstrap(client, app)
+        assert client.get("/api/queue/posters").json()["posters"] == movie | {
+            "sonarr:season:7:2": "https://artworks.thetvdb.com/s.jpg"
+        }
+        series.respond(status_code=401)
+        assert client.get("/api/queue/posters").json()["posters"] == movie
+
+
+def test_logs_are_incremental_redacted_and_need_a_session(tmp_path, caplog):
+    import logging
+
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    app.state.store.update(
+        {"integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}}}, "absent"
+    )
+    log = logging.getLogger("excludarr.test")
+    with TestClient(app) as client, caplog.at_level("INFO", logger="excludarr"):
+        assert client.get("/api/logs").status_code == 401
+        bootstrap(client, app)
+        log.info("first")
+        first = client.get("/api/logs").json()["items"][-1]
+        assert (first["level"], first["message"]) == ("INFO", "first")
+        log.error("%s", "failed with private-key")
+        (second,) = client.get(f"/api/logs?after={first['id']}").json()["items"]
+        assert (second["level"], second["message"]) == ("ERROR", "failed with [redacted]")

@@ -10,6 +10,7 @@ import {
   LogOut,
   Menu,
   Rss,
+  ScrollText,
   Settings as SettingsIcon,
   ShieldCheck,
 } from "lucide-react";
@@ -21,6 +22,7 @@ import { Rules } from "./Rules";
 import { Lists } from "./Lists";
 import { Records } from "./Records";
 import { Stats } from "./Stats";
+import { Logs } from "./Logs";
 import { Settings, Setup } from "./Settings";
 import "./style.css";
 
@@ -33,6 +35,7 @@ const NAV = [
   { route: "exceptions", label: "Exceptions", icon: ShieldCheck },
   { route: "activity", label: "Activity", icon: History },
   { route: "stats", label: "Stats", icon: ChartColumn },
+  { route: "logs", label: "Logs", icon: ScrollText },
   {
     route: "settings",
     label: "Settings",
@@ -56,6 +59,7 @@ const TITLES: Record<string, string> = {
   exceptions: "Exceptions",
   activity: "Activity",
   stats: "Stats",
+  logs: "Logs",
   settings: "Settings",
 };
 
@@ -328,6 +332,8 @@ function App() {
           <Records {...shared} page={page} />
         ) : page === "stats" ? (
           <Stats {...shared} />
+        ) : page === "logs" ? (
+          <Logs />
         ) : page === "settings" ? (
           <Settings {...shared} section={route[1] || "connections"} />
         ) : page === "library" ? (
