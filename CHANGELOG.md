@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v3.5.0 (2026-12-26)
+
+### Bug Fixes
+
+- Report cleanup failures apart from failed actions and log every action
+  ([`f675702`](https://github.com/haijeploeg/excludarr/commit/f675702d5ec8b697a484d8b989e170decb80ecdb))
+
+### Features
+
+- Support CSRF Protection when cleaning up Seerr requests
+  ([`b4b141a`](https://github.com/haijeploeg/excludarr/commit/b4b141a7d28eb29ca054024365c0557f180b31dc))
+
+
 ## v3.4.0 (2026-12-25)
 
 ### Features
