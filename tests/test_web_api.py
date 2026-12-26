@@ -1029,3 +1029,22 @@ def test_queue_posters_are_public_urls_and_survive_an_unreachable_arr(tmp_path, 
         }
         series.respond(status_code=401)
         assert client.get("/api/queue/posters").json()["posters"] == movie
+
+
+def test_logs_are_incremental_redacted_and_need_a_session(tmp_path, caplog):
+    import logging
+
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    app.state.store.update(
+        {"integrations": {"radarr": {"url": "http://radarr", "api_key": "private-key"}}}, "absent"
+    )
+    log = logging.getLogger("excludarr.test")
+    with TestClient(app) as client, caplog.at_level("INFO", logger="excludarr"):
+        assert client.get("/api/logs").status_code == 401
+        bootstrap(client, app)
+        log.info("first")
+        first = client.get("/api/logs").json()["items"][-1]
+        assert (first["level"], first["message"]) == ("INFO", "first")
+        log.error("%s", "failed with private-key")
+        (second,) = client.get(f"/api/logs?after={first['id']}").json()["items"]
+        assert (second["level"], second["message"]) == ("ERROR", "failed with [redacted]")
