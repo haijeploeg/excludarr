@@ -259,6 +259,10 @@ input[type="checkbox"] {
 input:not([type="checkbox"]).short {
   width: 150px;
 }
+input[type="checkbox"]:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
 .key-row {
   display: flex;
   flex-wrap: wrap;
@@ -846,6 +850,20 @@ tr.media-card {
   font-size: 13.5px;
   margin-left: 8px;
 }
+.log-filter {
+  margin-bottom: 16px;
+}
+.log td {
+  vertical-align: top;
+}
+.log td:first-child {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.log td:last-child {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
 .result {
   display: inline-flex;
   align-items: center;
@@ -880,6 +898,33 @@ label.media-card {
   display: flex;
   flex-direction: column;
   cursor: pointer;
+}
+label.media-card:has(:disabled) {
+  cursor: not-allowed;
+}
+/* The rescue buttons sit under the label, at the same height across a row of cards. */
+.queue-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+.queue-card .row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.queue-card .row-actions button {
+  flex: 1 0 auto;
+  margin: 0;
+  white-space: nowrap;
+}
+.select-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin-bottom: 16px;
 }
 .poster input[type="checkbox"] {
   position: absolute;
@@ -1289,8 +1334,14 @@ button.media-card:focus-visible .poster {
   flex-wrap: wrap;
   gap: 12px;
 }
-.side-actions .primary {
+/* The main action gets its own row; the others share the next one. Children only: the Run now
+   dialog also lives in here. */
+.side-actions > button {
   flex: 1;
+  white-space: nowrap;
+}
+.side-actions > .primary {
+  flex-basis: 100%;
 }
 
 .builder-lead {

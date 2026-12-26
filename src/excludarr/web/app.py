@@ -71,7 +71,10 @@ def create_app(
     setup_code: str | None = None,
 ) -> FastAPI:
     store = ConfigStore(config_path)
+    from excludarr.web.logs import BUFFER
     from excludarr.web.runtime import WebRuntime
+
+    logging.getLogger("excludarr").addHandler(BUFFER)
 
     runtime = WebRuntime(store)
 
@@ -455,6 +458,28 @@ def create_app(
                 raise ConfigError(f"Not an active rule: {', '.join(inactive)}; activate it first")
             with run_errors(config):
                 return service.run_queued(config, repo, rows)
+
+    @app.get("/api/logs")
+    def logs(after: int = 0):
+        from excludarr.diagnostics import safe_error
+
+        try:
+            config = store.load_runtime()[0]
+        except ConfigError:  # the log matters most when something is broken
+            config = runtime.config
+        return {
+            "items": [
+                entry | {"message": safe_error(config, entry["message"])}
+                for entry in BUFFER.since(after)
+            ]
+        }
+
+    @app.get("/api/queue/posters")
+    def queue_posters():
+        from excludarr.web import service
+
+        with context() as (config, _, repo):
+            return {"posters": service.queue_posters(config, repo)}
 
     @app.get("/api/records/{kind}")
     def records(kind: str):

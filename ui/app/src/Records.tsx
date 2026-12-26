@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { History, Hourglass, Play, RefreshCw, ShieldCheck } from "lucide-react";
+import { History, Hourglass, LayoutGrid, Play, RefreshCw, Rows3, ShieldCheck } from "lucide-react";
 import { api, type Json } from "./api";
 import type { Shared } from "./types";
 import { ACTIONS, bytes, relative, when } from "./lib";
 import { Empty, Mark, Modal, Toolbar, ToolButton } from "./ui";
-import { Evidence } from "./Library";
+import { Evidence, poster, remember, remembered } from "./Library";
 import { clearPreview } from "./preview";
 import { count, freesSpace, runBlocked } from "./Rules";
 
@@ -58,6 +58,13 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
   const [restore, setRestore] = useState<Json | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState(false);
+  const [view, setView] = useState(() => remembered("excludarr.queueView", "table"));
+  const [posters, setPosters] = useState<Record<string, string>>({});
+  const grid = page === "queue" && view === "posters";
+  const pickView = (v: string) => {
+    setView(v);
+    remember("excludarr.queueView", v);
+  };
   const ruleOf = (name: string): Json | undefined => (doc.data.rules || []).find((r: Json) => r.name === name);
   const blocked = (r: Json) => {
     const rule = ruleOf(r.rule);
@@ -95,6 +102,18 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
       stale = true;
     };
   }, [items]);
+  // Artwork comes from Radarr and Sonarr: only fetched when shown, and the cards work without it.
+  useEffect(() => {
+    if (!grid || !items?.length) return;
+    let stale = false;
+    api("/queue/posters").then(
+      (d) => stale || setPosters(d.posters || {}),
+      () => {},
+    );
+    return () => {
+      stale = true;
+    };
+  }, [grid, items]);
   const act = (path: string, body: Json) =>
     work(async () => {
       setWarnings((await api(path, body)).warnings || []);
@@ -122,9 +141,49 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
         setItems((await api("/records/" + encodeURIComponent(meta.api))).items || []);
       }
     });
+  const selectAll = (
+    <input
+      type="checkbox"
+      aria-label="Select all titles"
+      disabled={busy || !selectable.length}
+      checked={allPicked}
+      onChange={() => setPicked(new Set(allPicked ? [] : selectable.map(rowKey)))}
+    />
+  );
+  const selectOne = (r: Json) => (
+    <input
+      type="checkbox"
+      aria-label={`Select ${r.title} for ${r.rule}`}
+      title={blocked(r) || undefined}
+      disabled={busy || !!blocked(r)}
+      checked={picked.has(rowKey(r)) && !blocked(r)}
+      onChange={() => toggle(rowKey(r))}
+    />
+  );
+  // A disabled checkbox alone looks broken: say why this title cannot be selected.
+  const reason = (r: Json) => blocked(r) && <small className="block">Cannot be selected. {blocked(r)}</small>;
+  const rescue = (r: Json) => (
+    <>
+      <button className="secondary" disabled={busy} onClick={() => act("/rescue", { rule: r.rule, item_key: r.item_key, forever: false })}>
+        Rescue once
+      </button>
+      <button className="secondary" disabled={busy} onClick={() => act("/rescue", { rule: r.rule, item_key: r.item_key, forever: true })}>
+        Keep forever
+      </button>
+    </>
+  );
   return (
     <>
-      <Toolbar>
+      <Toolbar
+        end={
+          page === "queue" && (
+            <>
+              <ToolButton icon={LayoutGrid} label="Posters" pressed={grid} onClick={() => pickView("posters")} />
+              <ToolButton icon={Rows3} label="Table" pressed={!grid} onClick={() => pickView("table")} />
+            </>
+          )
+        }
+      >
         <ToolButton icon={RefreshCw} label="Refresh" spin={busy} disabled={busy} onClick={load} />
       </Toolbar>
       <div className="content">
@@ -140,6 +199,38 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
           </p>
         ) : !items.length ? (
           <Empty icon={meta.icon} title={meta.empty} />
+        ) : grid ? (
+          <>
+            <label className="select-all">{selectAll} Select all</label>
+            <div className="poster-grid">
+              {items.map((r) => (
+                <div className="queue-card" key={rowKey(r)}>
+                  <label className="media-card">
+                    <span className="poster">
+                      {selectOne(r)}
+                      {posters[r.item_key] ? (
+                        <img src={poster(posters[r.item_key])} alt="" loading="lazy" />
+                      ) : (
+                        <span className="poster-empty">{r.title}</span>
+                      )}
+                      <span className="poster-chip amber" title={when(r.due_at)}>
+                        {relative(r.due_at)}
+                      </span>
+                    </span>
+                    <span className="card-body">
+                      <strong>{r.title}</strong>
+                      <span className="meta">
+                        <span>{bytes(r.size_bytes)}</span>
+                      </span>
+                      <span className="rules-line">{r.rule}</span>
+                      {reason(r)}
+                    </span>
+                  </label>
+                  <div className="row-actions">{rescue(r)}</div>
+                </div>
+              ))}
+            </div>
+          </>
         ) : (
           <div className="table-wrap">
             <table>
@@ -147,13 +238,7 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
                 {page === "queue" ? (
                   <tr>
                     <th>
-                      <input
-                        type="checkbox"
-                        aria-label="Select all titles"
-                        disabled={busy || !selectable.length}
-                        checked={allPicked}
-                        onChange={() => setPicked(new Set(allPicked ? [] : selectable.map(rowKey)))}
-                      />
+                      {selectAll}
                     </th>
                     <th>Title</th>
                     <th>Rule</th>
@@ -192,14 +277,7 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
                   page === "queue" ? (
                     <tr key={rowKey(r)}>
                       <td>
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${r.title} for ${r.rule}`}
-                          title={blocked(r) || undefined}
-                          disabled={busy || !!blocked(r)}
-                          checked={picked.has(rowKey(r)) && !blocked(r)}
-                          onChange={() => toggle(rowKey(r))}
-                        />
+                        {selectOne(r)}
                       </td>
                       <td>
                         {r.evidence?.length ? (
@@ -211,19 +289,17 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
                           r.title
                         )}
                       </td>
-                      <td>{r.rule}</td>
+                      <td>
+                        {r.rule}
+                        {reason(r)}
+                      </td>
                       <td>
                         {relative(r.due_at)}
                         <small className="block">{when(r.due_at)}</small>
                       </td>
                       <td className="num">{bytes(r.size_bytes)}</td>
                       <td className="row-actions">
-                        <button className="secondary" disabled={busy} onClick={() => act("/rescue", { rule: r.rule, item_key: r.item_key, forever: false })}>
-                          Rescue once
-                        </button>
-                        <button className="secondary" disabled={busy} onClick={() => act("/rescue", { rule: r.rule, item_key: r.item_key, forever: true })}>
-                          Keep forever
-                        </button>
+                        {rescue(r)}
                       </td>
                     </tr>
                   ) : page === "exceptions" ? (
