@@ -456,6 +456,13 @@ def create_app(
             with run_errors(config):
                 return service.run_queued(config, repo, rows)
 
+    @app.get("/api/queue/posters")
+    def queue_posters():
+        from excludarr.web import service
+
+        with context() as (config, _, repo):
+            return {"posters": service.queue_posters(config, repo)}
+
     @app.get("/api/records/{kind}")
     def records(kind: str):
         with context() as (config, _revision, repo):

@@ -1144,6 +1144,7 @@ test("Grace queue acts now on selected titles after confirmation", async (t) => 
     "/api/records/Grace%20queue": { items: [row(1), row(2), row(3), row(4, "Paused")] },
     "/api/records/Grace queue": { items: [] },
     "/api/records/Exceptions": { items: [] },
+    "/api/queue/posters": { posters: { "radarr:movie:1": "https://image.tmdb.org/t/p/original/a.jpg" } },
     "/api/queue/run": { executed: 1, failed: 0, dropped: 1, unknown: 0, warnings: 0 },
   };
   const { dom, document, calls, settle } = await render(routes);
@@ -1155,6 +1156,23 @@ test("Grace queue acts now on selected titles after confirmation", async (t) => 
   const act = () => document.querySelector(".select-bar button.danger");
   assert.deepEqual(boxes().map((b) => b.disabled), [false, false, false, true]);
   assert.equal(act(), null);
+  const reasons = () => document.body.textContent.match(/Cannot be selected\. This rule is paused/g)?.length;
+  assert.equal(reasons(), 1);
+  const show = (label) => [...document.querySelectorAll("button.tool")].find((b) => b.textContent === label).click();
+  show("Posters");
+  await settle();
+  const cards = () => [...document.querySelectorAll(".queue-card")];
+  assert.deepEqual(cards().map((c) => c.querySelector("img")?.getAttribute("src")), ["https://image.tmdb.org/t/p/w342/a.jpg", undefined, undefined, undefined]);
+  assert.equal(reasons(), 1);
+  cards()[0].querySelector("label").click();
+  cards()[3].querySelector("label").click();
+  await settle();
+  assert.match(document.querySelector(".select-bar").textContent, /1 selected/);
+  assert.equal(dom.window.localStorage.getItem("excludarr.queueView"), "posters");
+  // The selection survives switching the view.
+  show("Table");
+  await settle();
+  assert.deepEqual(boxes().map((b) => b.checked), [true, false, false, false]);
   document.querySelector("thead input").click();
   await settle();
   assert.deepEqual(boxes().map((b) => b.checked), [true, true, true, false]);

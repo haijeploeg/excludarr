@@ -259,6 +259,10 @@ input[type="checkbox"] {
 input:not([type="checkbox"]).short {
   width: 150px;
 }
+input[type="checkbox"]:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
 .key-row {
   display: flex;
   flex-wrap: wrap;
@@ -880,6 +884,33 @@ label.media-card {
   display: flex;
   flex-direction: column;
   cursor: pointer;
+}
+label.media-card:has(:disabled) {
+  cursor: not-allowed;
+}
+/* The rescue buttons sit under the label, at the same height across a row of cards. */
+.queue-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+.queue-card .row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.queue-card .row-actions button {
+  flex: 1 0 auto;
+  margin: 0;
+  white-space: nowrap;
+}
+.select-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin-bottom: 16px;
 }
 .poster input[type="checkbox"] {
   position: absolute;
