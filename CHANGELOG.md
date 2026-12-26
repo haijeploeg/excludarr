@@ -2,6 +2,22 @@
 
 <!-- version list -->
 
+## v3.6.0 (2026-12-26)
+
+### Bug Fixes
+
+- **ui**: Keep the rule editor buttons on one line
+  ([`1d5e466`](https://github.com/haijeploeg/excludarr/commit/1d5e4668e1336ce3e5338fa372f70e7d2b88bd6c))
+
+### Features
+
+- **ui**: Add a live Logs page and log every rule run and list refresh
+  ([`1c8e875`](https://github.com/haijeploeg/excludarr/commit/1c8e875523b8b4b555d111eae1251e8e19e411e0))
+
+- **ui**: Show the grace queue as posters and explain blocked titles
+  ([`cacc3ea`](https://github.com/haijeploeg/excludarr/commit/cacc3ea3da85b0489a1b1f7e5ef7f598aed8059c))
+
+
 ## v3.5.0 (2026-12-26)
 
 ### Bug Fixes
