@@ -1320,8 +1320,14 @@ button.media-card:focus-visible .poster {
   flex-wrap: wrap;
   gap: 12px;
 }
-.side-actions .primary {
+/* The main action gets its own row; the others share the next one. Children only: the Run now
+   dialog also lives in here. */
+.side-actions > button {
   flex: 1;
+  white-space: nowrap;
+}
+.side-actions > .primary {
+  flex-basis: 100%;
 }
 
 .builder-lead {
