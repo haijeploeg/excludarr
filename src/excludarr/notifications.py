@@ -67,12 +67,15 @@ def run_messages(reports: list["RuleReport"]) -> dict[str, Message]:
             f"{m.item.title}: {'; '.join(r.side_effect_errors)}"
             for m, r in report.executed
             if r.ok and r.side_effect_errors
-        ] + list(report.warnings)
-        if cleanup:
-            sections["action_failed"].append(
-                (f"**{rule.name}** (action done, cleanup failed)", _titles(cleanup))
-            )
-            warnings += len(cleanup)
+        ]
+        # Rule warnings only concern the collection; often no action was due yet.
+        for what, lines in (
+            ("action done, cleanup failed", cleanup),
+            ("Leaving Soon collection not updated", list(report.warnings)),
+        ):
+            if lines:
+                sections["action_failed"].append((f"**{rule.name}** ({what})", _titles(lines)))
+                warnings += len(lines)
         if report.dropped:
             sections["left_queue"].append(
                 (f"**{rule.name}** (no longer matches)", _titles(list(report.dropped)))

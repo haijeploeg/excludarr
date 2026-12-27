@@ -90,6 +90,8 @@ def test_warnings_are_not_reported_as_failed_actions(minimal_cfg):
     msgs = notifications.run_messages([report(cfg, warnings=["Leaving Soon update failed"])])
     assert msgs["action_failed"][0] == "Excludarr: 1 cleanup warnings"
     assert "Leaving Soon update failed" in msgs["action_failed"][1]
+    assert "(Leaving Soon collection not updated)" in msgs["action_failed"][1]
+    assert "action done" not in msgs["action_failed"][1]
 
 
 def test_cap_is_per_rule_and_total_in_title(minimal_cfg):

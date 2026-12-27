@@ -822,3 +822,32 @@ def test_in_list_unknown_blocks_unless_rule(env, monkeypatch):
     )
     [report] = engine.run(ctx, dry_run=False)
     assert env["executed"] == [] and report.matches == []
+
+
+def test_collection_skips_titles_that_cannot_be_in_plex(env):
+    rules = [rule(grace_period="7d", leaving_soon_collection=True)]
+    missing, on_disk = movie(1), movie(2)
+    on_disk.has_file = True
+
+    def make(movies):
+        ctx = env["make"](rules, movies=movies)
+        ctx.plex_item = lambda item: None
+        return ctx
+
+    [report] = engine.run(make([missing, on_disk]), dry_run=False)
+    # Never downloaded, so not in Plex: nothing went wrong. A file Plex does not know is reported.
+    assert len(report.queued) == 2
+    [warning] = report.warnings
+    assert "for M2: " in warning
+    # Leaving the queue: a title that is not in Plex is not in the collection either.
+    missing.monitored = on_disk.monitored = False
+    [report] = engine.run(make([missing, on_disk]), dry_run=False)
+    assert report.dropped == ["M1", "M2"] and report.warnings == []
+
+
+def test_collection_reports_an_unavailable_plex_as_such(env):
+    ctx = env["make"]([rule(grace_period="7d", leaving_soon_collection=True)], movies=[movie(1)])
+    ctx.plex_item = lambda item: None
+    ctx._failed.add("plex")
+    [report] = engine.run(ctx, dry_run=False)
+    assert "Plex library unavailable" in report.warnings[0]
