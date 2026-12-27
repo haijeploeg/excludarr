@@ -168,6 +168,11 @@ def _collection(ctx: Context, item: MediaItem | None, add: bool) -> str | None:
         elif plex_item is not None and item.kind == "episode":
             plex_item = plex.episode(plex_item, item.season, item.episode)
         if plex_item is None:
+            if "plex" in ctx._failed:
+                raise LookupError("Plex library unavailable")
+            # Without a file a title cannot be in Plex, and what is not there needs no removal.
+            if not add or not item.has_file:
+                return None
             raise LookupError("not found in Plex")
         (plex.add_to_collection if add else plex.remove_from_collection)(plex_item, name)
     except Exception as e:  # noqa: BLE001 - the collection never blocks queueing or execution

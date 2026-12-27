@@ -2,6 +2,7 @@
 
 import hmac
 import logging
+import secrets
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from excludarr import __version__
 from excludarr.config import ConfigError
 from excludarr.config_store import ConfigConflict, ConfigStore
 from excludarr.web.auth import Auth
@@ -171,6 +173,8 @@ def create_app(
             "setup_required": not auth.path.exists(),
             "authenticated": bool(record),
             "csrf": record[0] if record else None,
+            # Only after sign-in: a public version number tells strangers what to attack.
+            "version": __version__ if record else None,
         }
 
     @app.post("/api/auth/setup")
@@ -226,7 +230,12 @@ def create_app(
         for rule in body.patch.get("rules", []):
             if rule.get("preview") is False and rule != existing.get(rule.get("name")):
                 raise ConfigError("Save changed rules in preview mode before activation")
-        return asdict(store.update(body.patch, body.revision))
+        patch = body.patch
+        if current.revision == "absent":
+            # Setup creates the file: give it a feed key, so a list works without extra steps.
+            defaults = {"api_key": secrets.token_urlsafe(32), "sources": {}}
+            patch = patch | {"list_proxy": defaults | (patch.get("list_proxy") or {})}
+        return asdict(store.update(patch, body.revision))
 
     @app.post("/api/integrations/{name}/test")
     def test_integration(name: str, body: dict):

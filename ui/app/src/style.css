@@ -441,6 +441,8 @@ input[type="checkbox"]:disabled {
 }
 
 .sidebar {
+  display: flex;
+  flex-direction: column;
   position: sticky;
   top: var(--top);
   height: calc(100vh - var(--top));
@@ -453,6 +455,12 @@ input[type="checkbox"]:disabled {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+.version {
+  margin: auto 0 0;
+  padding: 16px 12px 0;
+  color: var(--ink-3);
+  font-size: 13px;
 }
 .sidebar a {
   display: flex;

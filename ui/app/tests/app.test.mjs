@@ -789,6 +789,41 @@ test("lists page offers TMDB collections as a source", async (t) => {
   assert.ok([...mode.options].some((o) => o.value === "collection"));
 });
 
+test("saving the first list creates the feed key it needs, later ones keep it", async (t) => {
+  const list_proxy = { sources: { stevenlu: { type: "stevenlu" } }, lists: {} };
+  const config = { revision: "current", data: { rules: [], list_proxy }, secrets: {} };
+  const routes = {
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": config,
+    "/api/runtime": {},
+    "/api/conditions": [],
+    "/api/feed-key": { api_key: "stored", source: "file" },
+  };
+  const { dom, document, calls, settle } = await render(routes);
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/lists";
+  await settle();
+  const saveList = async (name) => {
+    [...document.querySelectorAll("button")].find((b) => b.textContent.includes("New list")).click();
+    await settle();
+    assert.match(document.body.textContent, /Titles that match are left out of the feed/);
+    const input = document.querySelector("#list-name");
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(input, name);
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    document.querySelector("form .check input").click();
+    await settle();
+    routes["/api/config"] = { ...config, secrets: { "list_proxy.api_key": { configured: true, source: "file" } } };
+    [...document.querySelectorAll("button")].find((b) => b.textContent === "Save list").click();
+    await settle();
+    const patches = calls.filter((c) => c.options.method === "PATCH");
+    return JSON.parse(patches[patches.length - 1].options.body).patch.list_proxy;
+  };
+  const first = await saveList("movies");
+  assert.match(first.api_key, /^[\w-]{43}$/);
+  assert.deepEqual(first.lists.movies.sources, ["stevenlu"]);
+  assert.equal("api_key" in (await saveList("more")), false);
+});
+
 test("is on list only offers sources that fit the rule target and keeps one checked", async (t) => {
   const data = {
     rules: [],
@@ -1200,6 +1235,47 @@ test("Grace queue acts now on selected titles after confirmation", async (t) => 
   assert.equal(boxes().length, 2);
 });
 
+test("searching the grace queue narrows it and keeps earlier selections", async (t) => {
+  const rule = { name: "Remove", target: "radarr", action: "delete_files", when: { has_file: true }, preview: false };
+  const row = (id, title) => ({ rule: "Remove", item_key: `radarr:movie:${id}`, title, size_bytes: 1024, due_at: "2099-01-01T00:00:00Z" });
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "current", data: { rules: [rule] }, secrets: {} },
+    "/api/runtime": {},
+    "/api/records/Grace%20queue": { items: [row(1, "Alpha"), row(2, "Bravo"), row(3, "Alphabet")] },
+    "/api/records/Grace queue": { items: [] },
+    "/api/records/Exceptions": { items: [] },
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/queue";
+  await settle();
+  const search = async (text) => {
+    const input = document.querySelector("input[type=search]");
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(input, text);
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    await settle();
+  };
+  const boxes = () => [...document.querySelectorAll("tbody input[type=checkbox]")];
+  const bar = () => document.querySelector(".select-bar").textContent;
+  await search("bravo");
+  assert.equal(boxes().length, 1);
+  boxes()[0].click();
+  await settle();
+  await search(" ALPHA ");
+  assert.equal(boxes().length, 2);
+  // Select all adds only what is shown, and unselecting it leaves Bravo selected.
+  document.querySelector("thead input").click();
+  await settle();
+  assert.match(bar(), /3 selected/);
+  document.querySelector("thead input").click();
+  await settle();
+  assert.match(bar(), /1 selected/);
+  await search("remove");
+  assert.deepEqual(boxes().map((b) => b.checked), [false, true, false]);
+  await search("zzz");
+  assert.match(document.body.textContent, /Nothing found for “zzz”/);
+});
+
 test("only the Seerr connection offers the CSRF token option and saves it", async (t) => {
   const seerr = { url: "http://seerr:5055" };
   const { dom, document, calls, settle } = await render({
@@ -1254,4 +1330,14 @@ test("Logs page shows new lines first, filters problems and pauses", async (t) =
   await settle();
   assert.equal(polls(), 2);
   assert.deepEqual(messages(), ["Rule Movies finished", "Run failed", "Rule Movies started"]);
+});
+
+test("the menu shows the running version", async (t) => {
+  const { dom, document } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf", version: "1.2.3" },
+    "/api/config": { revision: "current", data: { rules: [] }, secrets: {} },
+    "/api/runtime": {},
+  });
+  t.after(() => dom.window.close());
+  assert.equal(document.querySelector(".sidebar .version").textContent, "Version 1.2.3");
 });
