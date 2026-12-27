@@ -789,6 +789,41 @@ test("lists page offers TMDB collections as a source", async (t) => {
   assert.ok([...mode.options].some((o) => o.value === "collection"));
 });
 
+test("saving the first list creates the feed key it needs, later ones keep it", async (t) => {
+  const list_proxy = { sources: { stevenlu: { type: "stevenlu" } }, lists: {} };
+  const config = { revision: "current", data: { rules: [], list_proxy }, secrets: {} };
+  const routes = {
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": config,
+    "/api/runtime": {},
+    "/api/conditions": [],
+    "/api/feed-key": { api_key: "stored", source: "file" },
+  };
+  const { dom, document, calls, settle } = await render(routes);
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/lists";
+  await settle();
+  const saveList = async (name) => {
+    [...document.querySelectorAll("button")].find((b) => b.textContent.includes("New list")).click();
+    await settle();
+    assert.match(document.body.textContent, /Titles that match are left out of the feed/);
+    const input = document.querySelector("#list-name");
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(input, name);
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    document.querySelector("form .check input").click();
+    await settle();
+    routes["/api/config"] = { ...config, secrets: { "list_proxy.api_key": { configured: true, source: "file" } } };
+    [...document.querySelectorAll("button")].find((b) => b.textContent === "Save list").click();
+    await settle();
+    const patches = calls.filter((c) => c.options.method === "PATCH");
+    return JSON.parse(patches[patches.length - 1].options.body).patch.list_proxy;
+  };
+  const first = await saveList("movies");
+  assert.match(first.api_key, /^[\w-]{43}$/);
+  assert.deepEqual(first.lists.movies.sources, ["stevenlu"]);
+  assert.equal("api_key" in (await saveList("more")), false);
+});
+
 test("is on list only offers sources that fit the rule target and keeps one checked", async (t) => {
   const data = {
     rules: [],

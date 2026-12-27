@@ -487,6 +487,29 @@ def test_notification_test_endpoint_uses_stored_url(tmp_path, sent):
         assert response.json()["detail"] == "Notification failed; check the Apprise URL"
 
 
+def test_list_errors_name_the_problem(tmp_path):
+    lists = {
+        "movies": {"target": "radarr", "sources": ["s"], "when": {"streaming": "my_providers"}}
+    }
+    proxy = {"sources": {"s": {"type": "stevenlu"}}, "lists": lists}
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    doc = app.state.store.update(
+        {"integrations": {"radarr": {"url": "http://radarr", "api_key": "key"}}}, "absent"
+    )
+    with TestClient(app) as client:
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+
+        def save(list_proxy):
+            body = {"patch": {"list_proxy": list_proxy}, "revision": doc.revision}
+            return client.patch("/api/config", headers=headers, json=body).json()["detail"]
+
+        assert save(proxy) == "list_proxy.api_key is required to serve outgoing lists"
+        proxy["api_key"] = "private-feed-key"
+        assert "profile.providers is empty" in save(proxy)
+        lists["movies"]["target"] = "sonarr"
+        assert save(proxy) == "source media type does not match list target"
+
+
 def test_sources_only_list_proxy_has_no_feed_key(tmp_path):
     app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
     app.state.store.update(
