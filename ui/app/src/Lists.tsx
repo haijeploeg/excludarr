@@ -76,7 +76,7 @@ export function Lists({ doc, save, work, busy, error }: Shared & { error: string
             onSubmit={(e) => {
               e.preventDefault();
               work(async () => {
-                // A list needs a feed key: make one for the first list unless one was typed.
+                // Setup makes the feed key; a configuration from before that gets one with its first list.
                 const first = keyStatus?.configured || key ? {} : { api_key: newKey() };
                 await save(listPatch(listName, list, { ...credentials(), ...first }));
                 setListName(null);

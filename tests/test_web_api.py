@@ -21,7 +21,16 @@ def test_real_config_setup_conflict_and_secret_redaction(tmp_path):
         assert response.status_code == 200
         assert "private-key" not in response.text
         assert "private-key" not in client.get("/api/config").text
+        # Setup also creates the key for list feeds, and later saves keep it.
+        feed_key = client.get("/api/feed-key").json()["api_key"]
+        assert len(feed_key) == 43 and feed_key not in response.text
         assert client.patch("/api/config", headers=headers, json=body).status_code == 409
+        later = {
+            "revision": response.json()["revision"],
+            "patch": {"scheduler": {"timezone": "UTC"}},
+        }
+        response = client.patch("/api/config", headers=headers, json=later)
+        assert client.get("/api/feed-key").json()["api_key"] == feed_key
         before = path.read_bytes()
         response = client.patch(
             "/api/config",
