@@ -1048,3 +1048,13 @@ def test_logs_are_incremental_redacted_and_need_a_session(tmp_path, caplog):
         log.error("%s", "failed with private-key")
         (second,) = client.get(f"/api/logs?after={first['id']}").json()["items"]
         assert (second["level"], second["message"]) == ("ERROR", "failed with [redacted]")
+
+
+def test_version_is_only_shown_after_sign_in(tmp_path):
+    from excludarr import __version__
+
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    with TestClient(app) as client:
+        assert client.get("/api/auth/status").json()["version"] is None
+        bootstrap(client, app)
+        assert client.get("/api/auth/status").json()["version"] == __version__

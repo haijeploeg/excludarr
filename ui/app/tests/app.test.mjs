@@ -1255,3 +1255,13 @@ test("Logs page shows new lines first, filters problems and pauses", async (t) =
   assert.equal(polls(), 2);
   assert.deepEqual(messages(), ["Rule Movies finished", "Run failed", "Rule Movies started"]);
 });
+
+test("the menu shows the running version", async (t) => {
+  const { dom, document } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf", version: "1.2.3" },
+    "/api/config": { revision: "current", data: { rules: [] }, secrets: {} },
+    "/api/runtime": {},
+  });
+  t.after(() => dom.window.close());
+  assert.equal(document.querySelector(".sidebar .version").textContent, "Version 1.2.3");
+});

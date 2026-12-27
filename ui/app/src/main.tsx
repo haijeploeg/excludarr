@@ -306,6 +306,7 @@ function App() {
               </li>
             ))}
           </ul>
+          {session.version && <p className="version">Version {session.version}</p>}
         </nav>
       )}
       <main className="main">

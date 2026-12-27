@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from excludarr import __version__
 from excludarr.config import ConfigError
 from excludarr.config_store import ConfigConflict, ConfigStore
 from excludarr.web.auth import Auth
@@ -171,6 +172,8 @@ def create_app(
             "setup_required": not auth.path.exists(),
             "authenticated": bool(record),
             "csrf": record[0] if record else None,
+            # Only after sign-in: a public version number tells strangers what to attack.
+            "version": __version__ if record else None,
         }
 
     @app.post("/api/auth/setup")
