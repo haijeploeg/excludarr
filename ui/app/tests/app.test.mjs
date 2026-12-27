@@ -1200,6 +1200,47 @@ test("Grace queue acts now on selected titles after confirmation", async (t) => 
   assert.equal(boxes().length, 2);
 });
 
+test("searching the grace queue narrows it and keeps earlier selections", async (t) => {
+  const rule = { name: "Remove", target: "radarr", action: "delete_files", when: { has_file: true }, preview: false };
+  const row = (id, title) => ({ rule: "Remove", item_key: `radarr:movie:${id}`, title, size_bytes: 1024, due_at: "2099-01-01T00:00:00Z" });
+  const { dom, document, settle } = await render({
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": { revision: "current", data: { rules: [rule] }, secrets: {} },
+    "/api/runtime": {},
+    "/api/records/Grace%20queue": { items: [row(1, "Alpha"), row(2, "Bravo"), row(3, "Alphabet")] },
+    "/api/records/Grace queue": { items: [] },
+    "/api/records/Exceptions": { items: [] },
+  });
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/queue";
+  await settle();
+  const search = async (text) => {
+    const input = document.querySelector("input[type=search]");
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(input, text);
+    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    await settle();
+  };
+  const boxes = () => [...document.querySelectorAll("tbody input[type=checkbox]")];
+  const bar = () => document.querySelector(".select-bar").textContent;
+  await search("bravo");
+  assert.equal(boxes().length, 1);
+  boxes()[0].click();
+  await settle();
+  await search(" ALPHA ");
+  assert.equal(boxes().length, 2);
+  // Select all adds only what is shown, and unselecting it leaves Bravo selected.
+  document.querySelector("thead input").click();
+  await settle();
+  assert.match(bar(), /3 selected/);
+  document.querySelector("thead input").click();
+  await settle();
+  assert.match(bar(), /1 selected/);
+  await search("remove");
+  assert.deepEqual(boxes().map((b) => b.checked), [false, true, false]);
+  await search("zzz");
+  assert.match(document.body.textContent, /Nothing found for “zzz”/);
+});
+
 test("only the Seerr connection offers the CSRF token option and saves it", async (t) => {
   const seerr = { url: "http://seerr:5055" };
   const { dom, document, calls, settle } = await render({
@@ -1254,45 +1295,4 @@ test("Logs page shows new lines first, filters problems and pauses", async (t) =
   await settle();
   assert.equal(polls(), 2);
   assert.deepEqual(messages(), ["Rule Movies finished", "Run failed", "Rule Movies started"]);
-});
-
-test("searching the grace queue narrows it and keeps earlier selections", async (t) => {
-  const rule = { name: "Remove", target: "radarr", action: "delete_files", when: { has_file: true }, preview: false };
-  const row = (id, title) => ({ rule: "Remove", item_key: `radarr:movie:${id}`, title, size_bytes: 1024, due_at: "2099-01-01T00:00:00Z" });
-  const { dom, document, settle } = await render({
-    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
-    "/api/config": { revision: "current", data: { rules: [rule] }, secrets: {} },
-    "/api/runtime": {},
-    "/api/records/Grace%20queue": { items: [row(1, "Alpha"), row(2, "Bravo"), row(3, "Alphabet")] },
-    "/api/records/Grace queue": { items: [] },
-    "/api/records/Exceptions": { items: [] },
-  });
-  t.after(() => dom.window.close());
-  dom.window.location.hash = "#/queue";
-  await settle();
-  const search = async (text) => {
-    const input = document.querySelector("input[type=search]");
-    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(input, text);
-    input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-    await settle();
-  };
-  const boxes = () => [...document.querySelectorAll("tbody input[type=checkbox]")];
-  const bar = () => document.querySelector(".select-bar").textContent;
-  await search("bravo");
-  assert.equal(boxes().length, 1);
-  boxes()[0].click();
-  await settle();
-  await search(" ALPHA ");
-  assert.equal(boxes().length, 2);
-  // Select all adds only what is shown, and unselecting it leaves Bravo selected.
-  document.querySelector("thead input").click();
-  await settle();
-  assert.match(bar(), /3 selected/);
-  document.querySelector("thead input").click();
-  await settle();
-  assert.match(bar(), /1 selected/);
-  await search("remove");
-  assert.deepEqual(boxes().map((b) => b.checked), [false, true, false]);
-  await search("zzz");
-  assert.match(document.body.textContent, /Nothing found for “zzz”/);
 });
