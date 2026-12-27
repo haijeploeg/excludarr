@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, PlainValidator, SecretStr, model_validator
 
 from excludarr.conditions import Condition, leaves, parse_condition
+from excludarr.errors import PublicConfigError
 from excludarr.scheduling import Schedule
 
 ParsedCondition = Annotated[Condition, PlainValidator(parse_condition)]
@@ -118,20 +119,20 @@ class ListProxyConfig(BaseModel):
     lists: dict[Slug, ProxyList] = {}
 
     def check_source(self, name: str, kind: str) -> None:
-        """Raise ValueError unless source `name` exists and can yield `kind` titles."""
+        """Raise PublicConfigError unless source `name` exists and can yield `kind` titles."""
         if name not in self.sources:
-            raise ValueError("unknown list source: " + name)
+            raise PublicConfigError("unknown list source: " + name)
         source = self.sources[name]
         movie_only = source.type == "stevenlu" or source.mode == "collection"
         if movie_only and kind != "movie" or source.media_type and source.media_type != kind:
-            raise ValueError("source media type does not match list target")
+            raise PublicConfigError("source media type does not match list target")
         if source.type == "tmdb" and not (source.token or self.tmdb_token):
-            raise ValueError("TMDB source requires token or list_proxy.tmdb_token")
+            raise PublicConfigError("TMDB source requires token or list_proxy.tmdb_token")
 
     @model_validator(mode="after")
     def _references(self):
         if self.lists and self.api_key is None:
-            raise ValueError("list_proxy.api_key is required to serve outgoing lists")
+            raise PublicConfigError("list_proxy.api_key is required to serve outgoing lists")
         for rule in self.lists.values():
             for name in rule.sources:
                 self.check_source(name, "movie" if rule.target == "radarr" else "series")

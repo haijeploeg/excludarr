@@ -15,6 +15,11 @@ const SOURCE_TYPES: Record<string, string> = {
   stevenlu: "StevenLu popular movies",
 };
 
+function newKey() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 /** The patch that saves one list. Patches merge, so a removed schedule must be an explicit null. */
 export const listPatch = (name: string, list: Json, credentials: Json = {}) => ({
   list_proxy: { ...credentials, lists: { [name]: { ...list, schedule: list.schedule ?? null } }, sources: {} },
@@ -71,7 +76,9 @@ export function Lists({ doc, save, work, busy, error }: Shared & { error: string
             onSubmit={(e) => {
               e.preventDefault();
               work(async () => {
-                await save(listPatch(listName, list, credentials()));
+                // Setup makes the feed key; a configuration from before that gets one with its first list.
+                const first = keyStatus?.configured || key ? {} : { api_key: newKey() };
+                await save(listPatch(listName, list, { ...credentials(), ...first }));
                 setListName(null);
               });
             }}
@@ -121,6 +128,7 @@ export function Lists({ doc, save, work, busy, error }: Shared & { error: string
               </Field>
             </Section>
             <Section title="Leave out">
+              <p className="hint">Titles that match are left out of the feed; all others stay in it.</p>
               <WhenBuilder
                 value={list.when}
                 noun="title"
@@ -355,8 +363,7 @@ export function Lists({ doc, save, work, busy, error }: Shared & { error: string
                   className="secondary"
                   disabled={busy}
                   onClick={() => {
-                    const bytes = crypto.getRandomValues(new Uint8Array(32));
-                    setKey(btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""));
+                    setKey(newKey());
                     setShown(true);
                     setCopied("");
                   }}

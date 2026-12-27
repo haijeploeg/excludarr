@@ -26,19 +26,11 @@ from excludarr.conditions import (
     parse_size,  # noqa: F401 - re-exported
     required_integrations,
 )
+from excludarr.errors import ConfigError, PublicConfigError
 from excludarr.list_config import ListProxyConfig
 from excludarr.scheduling import Schedule, SchedulerConfig
 
 ParsedCondition = Annotated[Condition, PlainValidator(parse_condition)]
-
-
-class ConfigError(ValueError):
-    # ValueError subclass so raising it inside a validator surfaces as a ValidationError.
-    pass
-
-
-class PublicConfigError(ConfigError):
-    """A message built only from rule and source names, never values: safe to show in the UI."""
 
 
 def _normalize_url(v: str) -> str:
@@ -222,7 +214,7 @@ class Config(BaseModel):
                 for c in [r.when, *r.unless]
                 for leaf in leaves(c)
             ):
-                raise ConfigError(
+                raise PublicConfigError(
                     f"rule {r.name!r}: streaming uses my_providers but profile.providers is empty"
                 )
             for leaf in (x for c in [r.when, *r.unless] for x in leaves(c)):
@@ -249,7 +241,7 @@ class Config(BaseModel):
                     for c in [rule.when, *rule.unless]
                     for leaf in leaves(c)
                 ):
-                    raise ConfigError(
+                    raise PublicConfigError(
                         "list streaming uses my_providers but profile.providers is empty"
                     )
         return self

@@ -21,7 +21,16 @@ def test_real_config_setup_conflict_and_secret_redaction(tmp_path):
         assert response.status_code == 200
         assert "private-key" not in response.text
         assert "private-key" not in client.get("/api/config").text
+        # Setup also creates the key for list feeds, and later saves keep it.
+        feed_key = client.get("/api/feed-key").json()["api_key"]
+        assert len(feed_key) == 43 and feed_key not in response.text
         assert client.patch("/api/config", headers=headers, json=body).status_code == 409
+        later = {
+            "revision": response.json()["revision"],
+            "patch": {"scheduler": {"timezone": "UTC"}},
+        }
+        response = client.patch("/api/config", headers=headers, json=later)
+        assert client.get("/api/feed-key").json()["api_key"] == feed_key
         before = path.read_bytes()
         response = client.patch(
             "/api/config",
@@ -485,6 +494,29 @@ def test_notification_test_endpoint_uses_stored_url(tmp_path, sent):
         )
         assert response.status_code == 422 and "secret-draft" not in response.text
         assert response.json()["detail"] == "Notification failed; check the Apprise URL"
+
+
+def test_list_errors_name_the_problem(tmp_path):
+    lists = {
+        "movies": {"target": "radarr", "sources": ["s"], "when": {"streaming": "my_providers"}}
+    }
+    proxy = {"sources": {"s": {"type": "stevenlu"}}, "lists": lists}
+    app = create_app(tmp_path / "excludarr.yml", start_runtime=False)
+    doc = app.state.store.update(
+        {"integrations": {"radarr": {"url": "http://radarr", "api_key": "key"}}}, "absent"
+    )
+    with TestClient(app) as client:
+        headers = {"X-CSRF-Token": bootstrap(client, app)}
+
+        def save(list_proxy):
+            body = {"patch": {"list_proxy": list_proxy}, "revision": doc.revision}
+            return client.patch("/api/config", headers=headers, json=body).json()["detail"]
+
+        assert save(proxy) == "list_proxy.api_key is required to serve outgoing lists"
+        proxy["api_key"] = "private-feed-key"
+        assert "profile.providers is empty" in save(proxy)
+        lists["movies"]["target"] = "sonarr"
+        assert save(proxy) == "source media type does not match list target"
 
 
 def test_sources_only_list_proxy_has_no_feed_key(tmp_path):

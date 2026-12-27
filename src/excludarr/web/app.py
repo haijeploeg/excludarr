@@ -2,6 +2,7 @@
 
 import hmac
 import logging
+import secrets
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -229,7 +230,12 @@ def create_app(
         for rule in body.patch.get("rules", []):
             if rule.get("preview") is False and rule != existing.get(rule.get("name")):
                 raise ConfigError("Save changed rules in preview mode before activation")
-        return asdict(store.update(body.patch, body.revision))
+        patch = body.patch
+        if current.revision == "absent":
+            # Setup creates the file: give it a feed key, so a list works without extra steps.
+            defaults = {"api_key": secrets.token_urlsafe(32), "sources": {}}
+            patch = patch | {"list_proxy": defaults | (patch.get("list_proxy") or {})}
+        return asdict(store.update(patch, body.revision))
 
     @app.post("/api/integrations/{name}/test")
     def test_integration(name: str, body: dict):
