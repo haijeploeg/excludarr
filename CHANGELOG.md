@@ -2,6 +2,33 @@
 
 <!-- version list -->
 
+## v3.7.0 (2026-12-27)
+
+### Bug Fixes
+
+- **lists**: Create the feed key with the first list and name list errors
+  ([`8314617`](https://github.com/haijeploeg/excludarr/commit/83146175b5584d38cba63416a0f1301cc1fd8ca4))
+
+- **plex**: Do not warn about Leaving Soon titles that have no file
+  ([`f6204dd`](https://github.com/haijeploeg/excludarr/commit/f6204dd11b733b64dc8781224802efa54a459f3b))
+
+### Features
+
+- **lists**: Create the feed key during setup
+  ([`ef9b163`](https://github.com/haijeploeg/excludarr/commit/ef9b163f53dc44a892a3688f9b00b3f85ca627e0))
+
+- **ui**: Search the grace queue, exceptions and activity
+  ([`caf6db8`](https://github.com/haijeploeg/excludarr/commit/caf6db87554eabb89ce4708667571b9148375a18))
+
+- **ui**: Show the running version in the menu
+  ([`91c9f1d`](https://github.com/haijeploeg/excludarr/commit/91c9f1d53ed64d3fe8b91f94335fc7c075a22331))
+
+### Testing
+
+- **ui**: Keep the queue search test next to the other queue tests
+  ([`540f487`](https://github.com/haijeploeg/excludarr/commit/540f487e115d11c11c2a4bdbd68f551bc9f80c20))
+
+
 ## v3.6.0 (2026-12-26)
 
 ### Bug Fixes
