@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { History, Hourglass, LayoutGrid, Play, RefreshCw, Rows3, ShieldCheck } from "lucide-react";
+import { History, Hourglass, LayoutGrid, Play, RefreshCw, Rows3, Search, ShieldCheck } from "lucide-react";
 import { api, type Json } from "./api";
 import type { Shared } from "./types";
 import { ACTIONS, bytes, relative, when } from "./lib";
@@ -59,6 +59,7 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState(false);
   const [view, setView] = useState(() => remembered("excludarr.queueView", "table"));
+  const [query, setQuery] = useState("");
   const [posters, setPosters] = useState<Record<string, string>>({});
   const grid = page === "queue" && view === "posters";
   const pickView = (v: string) => {
@@ -71,9 +72,18 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
     return rule ? runBlocked(rule) : "This rule no longer exists.";
   };
   // Derived from the loaded rows, so a title that left the queue is never selected.
-  const selectable = page === "queue" ? (items || []).filter((r) => !blocked(r)) : [];
-  const chosen = selectable.filter((r) => picked.has(rowKey(r)));
-  const allPicked = selectable.length > 0 && chosen.length === selectable.length;
+  // The search only narrows what is shown: titles picked earlier stay selected.
+  const chosen = page === "queue" ? (items || []).filter((r) => picked.has(rowKey(r)) && !blocked(r)) : [];
+  const q = query.trim().toLowerCase();
+  const found = (items || []).filter((r) => !q || r.title.toLowerCase().includes(q) || r.rule.toLowerCase().includes(q));
+  const selectable = page === "queue" ? found.filter((r) => !blocked(r)) : [];
+  const allPicked = selectable.length > 0 && selectable.every((r) => picked.has(rowKey(r)));
+  const pickShown = () =>
+    setPicked((old) => {
+      const next = new Set(old);
+      for (const r of selectable) allPicked ? next.delete(rowKey(r)) : next.add(rowKey(r));
+      return next;
+    });
   const freed = total(chosen.filter((r) => freesSpace(ruleOf(r.rule)!)));
   const toggle = (key: string) =>
     setPicked((old) => {
@@ -88,6 +98,7 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
   useEffect(() => {
     setItems(null);
     setPicked(new Set());
+    setQuery("");
     load();
   }, [page]);
   // Streaming status is slow (JustWatch, Radarr, Sonarr): load it after the table, in one call.
@@ -147,7 +158,7 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
       aria-label="Select all titles"
       disabled={busy || !selectable.length}
       checked={allPicked}
-      onChange={() => setPicked(new Set(allPicked ? [] : selectable.map(rowKey)))}
+      onChange={pickShown}
     />
   );
   const selectOne = (r: Json) => (
@@ -176,12 +187,19 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
     <>
       <Toolbar
         end={
-          page === "queue" && (
-            <>
-              <ToolButton icon={LayoutGrid} label="Posters" pressed={grid} onClick={() => pickView("posters")} />
-              <ToolButton icon={Rows3} label="Table" pressed={!grid} onClick={() => pickView("table")} />
-            </>
-          )
+          <>
+            <label className="tool-select">
+              <Search size={18} aria-hidden />
+              <span className="sr-only">Search titles and rules</span>
+              <input type="search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </label>
+            {page === "queue" && (
+              <>
+                <ToolButton icon={LayoutGrid} label="Posters" pressed={grid} onClick={() => pickView("posters")} />
+                <ToolButton icon={Rows3} label="Table" pressed={!grid} onClick={() => pickView("table")} />
+              </>
+            )}
+          </>
         }
       >
         <ToolButton icon={RefreshCw} label="Refresh" spin={busy} disabled={busy} onClick={load} />
@@ -199,11 +217,13 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
           </p>
         ) : !items.length ? (
           <Empty icon={meta.icon} title={meta.empty} />
+        ) : !found.length ? (
+          <Empty icon={Search} title={`Nothing found for “${query.trim()}”`} />
         ) : grid ? (
           <>
             <label className="select-all">{selectAll} Select all</label>
             <div className="poster-grid">
-              {items.map((r) => (
+              {found.map((r) => (
                 <div className="queue-card" key={rowKey(r)}>
                   <label className="media-card">
                     <span className="poster">
@@ -273,7 +293,7 @@ export function Records({ page, work, busy, doc, notify }: Shared & { page: keyo
                 )}
               </thead>
               <tbody>
-                {items.map((r, i) =>
+                {found.map((r, i) =>
                   page === "queue" ? (
                     <tr key={rowKey(r)}>
                       <td>
