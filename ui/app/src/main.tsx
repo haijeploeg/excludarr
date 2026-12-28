@@ -247,7 +247,8 @@ function App() {
   if (!session.authenticated) return <Auth session={session} onDone={load} />;
   const first = doc.revision === "absent";
   const page = first ? "setup" : TITLES[route[0]] ? route[0] : "overview";
-  const counts: Record<string, number | undefined> = { ...records, library: preview?.summary?.unique_titles };
+  // Matches, not titles: the grace queue also counts every season and every rule on its own.
+  const counts: Record<string, number | undefined> = { ...records, library: preview?.summary?.matches };
   const shared = { doc, busy, work, save, go, accept: setDoc, notify: setNotice, error };
   document.title = `${page === "setup" ? "Setup" : TITLES[page]} · Excludarr`;
   return (
@@ -288,7 +289,7 @@ function App() {
                   {!!counts[n.route] && (
                     <span className="nav-count">
                       {counts[n.route]}
-                      <span className="sr-only"> titles</span>
+                      <span className="sr-only"> items</span>
                     </span>
                   )}
                 </a>

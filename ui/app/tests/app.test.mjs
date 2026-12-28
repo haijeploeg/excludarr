@@ -880,7 +880,7 @@ test("overview is the landing page and sums up what the rules will do", async (t
         // Movie 1 is already removed by the earlier rule, so it counts once, under delete.
         { name: "Pause", matches: [movie(1, "Pause", "skip", 2048), movie(3, "Pause", "preview", 512)] },
       ],
-      summary: { unique_titles: 3, estimated_now_bytes: 2048, estimated_after_grace_bytes: 1024, estimated_in_queue_bytes: 0 },
+      summary: { unique_titles: 3, matches: 5, estimated_now_bytes: 2048, estimated_after_grace_bytes: 1024, estimated_in_queue_bytes: 0 },
     },
     "/api/records/Grace queue": {
       items: [{ rule: "Remove", item_key: "radarr:movie:9", title: "Waiting movie", due_at: null, size_bytes: 10 }],
@@ -901,7 +901,8 @@ test("overview is the landing page and sums up what the rules will do", async (t
   assert.match(text, /No rule has acted yet/);
   const count = (label) =>
     [...document.querySelectorAll(".sidebar a")].find((a) => a.textContent.startsWith(label)).querySelector(".nav-count");
-  assert.match(count("Library").textContent, /^3/);
+  // Counted like the grace queue: per match, not per title.
+  assert.match(count("Library").textContent, /^5/);
   assert.match(count("Grace queue").textContent, /^1/);
   assert.equal(count("Exceptions"), null);
   // Opening the library reuses the evaluation instead of running every rule again.
