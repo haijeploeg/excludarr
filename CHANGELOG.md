@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v3.7.1 (2026-12-29)
+
+### Bug Fixes
+
+- **ui**: Ask to keep an active rule active after saving a change
+  ([`900d2c0`](https://github.com/haijeploeg/excludarr/commit/900d2c02299c82522150c14b34daa4fbd4b6cc6e))
+
+- **ui**: Count the library like the grace queue
+  ([`8176240`](https://github.com/haijeploeg/excludarr/commit/817624052ed37f395abec648e5eb6d3a185605fc))
+
+
 ## v3.7.0 (2026-12-27)
 
 ### Bug Fixes
