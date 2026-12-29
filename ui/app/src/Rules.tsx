@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   Ban,
@@ -134,8 +134,9 @@ function RunNow({ rule, blocked, busy, work, notify }: Pick<Shared, "busy" | "wo
 export function Rules(props: Shared & { route: string[] }) {
   const { doc, go, route, busy, work, notify } = props;
   const rules: Json[] = doc.data.rules || [];
-  if (route[0] === "new" || route[0]) {
-    const index = route[0] === "new" ? null : rules.findIndex((r) => r.name === route[0]);
+  // Looked up once per route: saving a new name must not close the editor.
+  const index = useMemo(() => (route[0] === "new" ? null : rules.findIndex((r) => r.name === route[0])), [route[0]]);
+  if (route[0]) {
     if (index === -1)
       return (
         <div className="content">
@@ -214,7 +215,7 @@ function Editor({ doc, save, work, busy, go, accept, notify, index: initialIndex
       },
   );
   const [preview, setPreview] = useState<Json | null>(null);
-  const [confirm, setConfirm] = useState<"" | "activate" | "delete">("");
+  const [confirm, setConfirm] = useState<"" | "activate" | "keep" | "delete">("");
   const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
   const ctx = { target: draft.target, integrations, sources: sourcesFor(draft.target, doc.data.list_proxy?.sources) };
   function change(patch: Json) {
@@ -235,8 +236,11 @@ function Editor({ doc, save, work, busy, go, accept, notify, index: initialIndex
     history.replaceState(null, "", `#/rules/${encodeURIComponent(next.name)}`);
   }
   async function saveAndPreview() {
+    const wasActive = dirty && saved?.preview === false;
     await persist();
     setPreview(await api("/preview", { rule: draft.name }));
+    // The save put an active rule in preview; ask right away whether it stays active.
+    if (wasActive) setConfirm("keep");
   }
   function toggleActive(active: boolean) {
     work(async () => {
@@ -275,7 +279,7 @@ function Editor({ doc, save, work, busy, go, accept, notify, index: initialIndex
           className="editor-main"
           onSubmit={(e) => {
             e.preventDefault();
-            work(() => persist());
+            work(() => (dirty && saved?.preview === false ? saveAndPreview() : persist()));
           }}
         >
           <Section title="Rule">
@@ -465,7 +469,7 @@ function Editor({ doc, save, work, busy, go, accept, notify, index: initialIndex
               {saved && <RunNow rule={saved} blocked={blocked} busy={busy} work={work} notify={notify} />}
             </div>
             {saved && blocked && <p className="help">Run now: {blocked}</p>}
-            <p className="meta">{busy ? "Working…" : dirty ? (saved?.preview === false ? "Unsaved changes. Saving returns this rule to preview only until you activate it again." : "Unsaved changes.") : preview ? "Preview reflects the saved rule." : "Saved."}</p>
+            <p className="meta">{busy ? "Working…" : dirty ? (saved?.preview === false ? "Unsaved changes. Saving shows the new matches and asks whether to keep this rule active." : "Unsaved changes.") : preview ? "Preview reflects the saved rule." : "Saved."}</p>
           </div>
           {preview && (
             <div className="side-panel">
@@ -531,12 +535,12 @@ function Editor({ doc, save, work, busy, go, accept, notify, index: initialIndex
         </aside>
       </div>
       <Modal
-        open={confirm === "activate"}
+        open={confirm === "activate" || confirm === "keep"}
         onClose={() => setConfirm("")}
-        title="Activate this rule?"
+        title={confirm === "keep" ? "Keep this rule active?" : "Activate this rule?"}
         footer={
           <>
-            <button onClick={() => setConfirm("")}>Cancel</button>
+            <button onClick={() => setConfirm("")}>{confirm === "keep" ? "Leave in preview" : "Cancel"}</button>
             <button
               className="danger"
               disabled={busy}
@@ -548,11 +552,12 @@ function Editor({ doc, save, work, busy, go, accept, notify, index: initialIndex
                 })
               }
             >
-              Activate
+              {confirm === "keep" ? "Keep active" : "Activate"}
             </button>
           </>
         }
       >
+        {confirm === "keep" && <p>Your changes are saved. The rule stays in preview until you confirm.</p>}
         <p>
           Scheduled runs will <strong>{actionText(draft)}</strong> for matching titles
           {grace[0] > 0 ? ` after ${durationText(draft.grace_period)} in the grace queue` : " without a grace period"}. This changes your real

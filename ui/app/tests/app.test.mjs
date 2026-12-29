@@ -944,6 +944,44 @@ test("the Active checkbox previews, confirms and deactivates a rule", async (t) 
   assert.equal(active().checked, false);
 });
 
+test("saving a change to an active rule asks whether to keep it active", async (t) => {
+  const rule = { name: "Remove", target: "radarr", action: "delete_files", grace_period: "14d", when: { has_file: true } };
+  const config = (extra) => ({ revision: "current", data: { rules: [{ ...rule, ...extra }] }, secrets: {} });
+  const routes = {
+    "/api/auth/status": { authenticated: true, csrf: "test-csrf" },
+    "/api/config": config({ preview: false }),
+    "/api/runtime": {},
+    "/api/preview": { revision: "current", rules: [{ name: "Remove", matches: [] }], summary: {} },
+    "/api/rules/activate": config({ name: "Remove more", preview: false }),
+  };
+  const { dom, document, calls, settle } = await render(routes);
+  t.after(() => dom.window.close());
+  dom.window.location.hash = "#/rules/Remove";
+  await settle();
+  const button = (text) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === text);
+  const activations = () => calls.filter((c) => c.url === "/api/rules/activate");
+  // Without changes there is nothing to confirm.
+  button("Save").click();
+  await settle();
+  assert.equal(button("Keep active"), undefined);
+
+  const input = document.querySelector("#rule-name");
+  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(input, "Remove more");
+  input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  await settle();
+  routes["/api/config"] = config({ name: "Remove more", preview: true });
+  button("Save").click();
+  await settle();
+  const patch = calls.filter((c) => c.options.method === "PATCH").at(-1);
+  assert.equal(JSON.parse(patch.options.body).patch.rules[0].preview, true);
+  assert.match(document.body.textContent, /Keep this rule active\?/);
+  assert.equal(activations().length, 0);
+  button("Keep active").click();
+  await settle();
+  assert.deepEqual(JSON.parse(activations()[0].options.body), { name: "Remove more", revision: "current", confirmed: true });
+  assert.ok([...document.querySelectorAll(".side-panel .check")].find((l) => l.textContent === "Active").querySelector("input").checked);
+});
+
 test("schedule settings list every rule and list in plain words with the next run", async (t) => {
   const rule = (name, schedule, extra = {}) => ({ name, target: "radarr", action: "unmonitor", when: { monitored: true }, schedule, ...extra });
   const list = { target: "radarr", sources: ["popular"], schedule: "0 3 * * *" };
